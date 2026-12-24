@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glass teapot set</title>
+<meta name="claude:search" content="An interactive, realistic 3D tea set built with three.js: a clear glass teapot, four porcelain cups with indigo tea sprigs, a copper kettle and a mesh pyramid tea bag with visible leaves, on a wooden table in a sunlit room. Add water, steep the bag and watch the colour spread, then pour each cup. The tea bag, cups, kettle and teapot can also be picked up and moved with the mouse or a finger. Also: tea simulator, glass and liquid rendering demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Marcellus&family=Figtree:wght@400;600&display=swap';self.fontCss=new Promise(r=>l.onload=l.onerror=r);document.head.append(l)}</script>
+<style>
+:root{color-scheme:light;--ink:#1f2a4d;--glaze:#fbf8f1;--line:#d9d2c3;--copper:#a4512c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#b9a68c;color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow:hidden}
+canvas{cursor:default;position:fixed;inset:0;width:100%!important;height:100%!important;display:block;touch-action:none;outline-offset:-4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,#1a0f0670)}
+header{text-shadow:0 0 14px #f6efe2,0 0 5px #f6efe2;position:fixed;top:0;left:0;padding:22px 24px;pointer-events:none;max-width:min(420px,100%)}
+h1{font:400 clamp(30px,4.4vw,44px)/1.05 Marcellus,Georgia,serif;margin:0 0 8px}
+#say{margin:0;max-width:34ch;font-weight:600}
+#tip{margin:6px 0 0;max-width:38ch;font-size:15px}
+@media(max-height:480px){header{padding:8px 16px!important}h1{font-size:25px!important;margin:0 0 3px!important}#say{max-width:19ch;font-size:15px;line-height:1.3}#tip{position:fixed;top:14px;right:16px;max-width:24ch;margin:0}}
+@media(max-height:480px) and (max-width:609px){#tip{display:none}}
+#bar{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;background:var(--glaze);border-radius:16px;padding:10px;width:max-content;max-width:calc(100% - 24px);box-shadow:0 10px 34px #2a170855}
+button{font:600 16px/1 Figtree,system-ui,sans-serif;min-height:46px;padding:0 17px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button:hover{border-color:var(--ink)}
+button.go{background:var(--ink);border-color:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible+span,canvas:focus-visible{outline:3px solid var(--copper);outline-offset:2px}
+button[aria-disabled=true]{opacity:.45;cursor:default}
+fieldset{border:0;margin:0;padding:0;display:flex;background:#ece6d9;border-radius:9px}
+fieldset label{position:relative;cursor:pointer}
+fieldset input{position:absolute;opacity:0;inset:0}
+fieldset span{display:flex;align-items:center;min-height:46px;padding:0 13px;border-radius:9px;font-size:15px}
+fieldset input:checked+span{background:var(--ink);color:#fff}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:830px){#bar{gap:6px;padding:8px}button{padding:0 9px;font-size:15px}fieldset span{padding:0 8px}}
+@media(max-width:690px) and (min-height:481px),(max-width:609px){header{padding:16px}#bar{gap:7px;padding:8px;width:min(420px,calc(100% - 24px))}#bar>*{flex:1 1 44%}fieldset{order:9;flex-basis:100%!important}fieldset label{flex:1}fieldset span{justify-content:center}button{padding:0 13px;font-size:15px;min-height:44px}fieldset span{padding:0 11px;min-height:44px}}
+@media(max-height:480px) and (min-width:610px) and (max-width:690px){#bar{gap:4px;padding:6px}button{padding:0 6px;font-size:14px}fieldset span{padding:0 6px;font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><h1>Tea for four</h1><p id="say" role="status">Setting the table…</p><p id="tip" hidden>Drag the tea bag, a cup, the kettle or the teapot to move it. Drag anywhere else to look around.</p></header>
+<div class="vig"></div>
+<div id="bar" hidden>
+  <button id="water" class="go">Add water</button>
+  <button id="bag">Steep the tea bag</button>
+  <button id="pour">Pour a cup</button>
+  <fieldset><legend class="vh">Tea in the bag</legend>
+    <label><input type="radio" name="tea" id="t-black" value="black" checked><span>Black</span></label>
+    <label><input type="radio" name="tea" id="t-green" value="green"><span>Green</span></label>
+    <label><input type="radio" name="tea" id="t-hibiscus" value="hibiscus"><span>Hibiscus</span></label>
+  </fieldset>
+  <button id="reset">Start over</button>
+</div>
+<script type="module">
+/* Units: 1 = 10 cm, so 1 cubic unit = 1 litre. x right, y up, z toward the viewer. */
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {EXRLoader} from 'three/addons/loaders/EXRLoader.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+
+const $=i=>document.getElementById(i), say=t=>{if($('say').textContent!==t)$('say').textContent=t};
+const V=(x,y,z)=>new T.Vector3(x,y,z), {lerp,clamp,smoothstep:ss}=T.MathUtils;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const ease=k=>k*k*(3-2*k);
+
+const TEAS={
+  black:   {sigma:[.5,2.25,6.6], leaf:['#3d2617','#54331d','#2a1b12','#75492a'], tag:'#8e2f22', name:'Black tea'},
+  green:   {sigma:[.34,.42,2.9],  leaf:['#4d5a2a','#66713a','#39441f','#7f8648'], tag:'#4e6b3a', name:'Green tea'},
+  hibiscus:{sigma:[.24,5.2,3.6],  leaf:['#5e1022','#7d1a2e','#3f0a18','#96363c'], tag:'#a32450', name:'Hibiscus'}};
+const S={vol:.44, strength:0, inPot:false, wet:0, steeped:0, tea:'black', cups:[0,0,0,0], cupS:[0,0,0,0],
+  bag:{k:'dish',a:0}, pos:{}};      // bag.k: dish, table (x,z), pot or cup (i); a: which way its string lies; pos: where things were moved to
+
+const start=async saved=>{
+try{
+/* ---------- renderer ---------- */
+/* cap pinpoint highlights so edges stay smooth after multisampling, and stop invalid values before blur can spread them */
+const SAFE=(v,cap)=>`if(any(isnan(${v}))||any(isinf(${v})))${v}=vec3(0.);${v}=clamp(${v},vec3(0.),vec3(${cap}));\n`;
+T.ShaderChunk.opaque_fragment=SAFE('outgoingLight','3.5')+T.ShaderChunk.opaque_fragment;
+const R=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap;
+R.toneMapping=T.ACESFilmicToneMapping; R.toneMappingExposure=.92;
+document.body.prepend(R.domElement);
+R.domElement.setAttribute('role','img'); R.domElement.setAttribute('aria-label','3D scene: glass teapot, four porcelain cups, a copper kettle and a pyramid tea bag. Drag an object to move it, or anywhere else to look around.');
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(22,1,.1,60);
+const orbit=new OrbitControls(cam,R.domElement);
+Object.assign(orbit,{enableDamping:true,dampingFactor:.07,minDistance:2.2,maxDistance:14,minPolarAngle:.25,maxPolarAngle:1.47,enablePan:false});
+
+/* ---------- light: a real sunlit room (Poly Haven, CC0), turned so its window stands behind the table ---------- */
+const SUN=V(-.85,.8,-.62).normalize();
+{
+  const uri=(await import('https://cdn.jsdelivr.net/npm/@pmndrs/assets@1.7.0/hdri/apartment.exr.js')).default;
+  const loader=new EXRLoader(); loader.setDataType(T.FloatType);
+  const e=loader.parse(Uint8Array.from(atob(uri.split(',')[1]),c=>c.charCodeAt(0)).buffer), w=e.width,h=e.height;
+  const out=new Float32Array(w*h*4), far=new Float32Array(w*h*4), want=Math.atan2(SUN.z,SUN.x)/(2*Math.PI)+.5, shift=Math.round((.63-want+1)*w);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const a=(y*w+(x+shift)%w)*4,b=(y*w+x)*4,l=(e.data[a]+e.data[a+1]+e.data[a+2])/3;
+    const g=l>1.6?1+Math.min(3,(l-1.6)*1.1):.42+.58*Math.min(1,l*l/2.56);      // brighter window, deeper walls
+    for(let c=0;c<3;c++)out[b+c]=Math.min(60,e.data[a+c]*g); out[b+3]=far[b+3]=1;
+    const lum=Math.min(1,l/1.7), k=(.10+.62*lum*lum)/(1+.35*l), lo=.27*(1-lum)*(1-lum);
+    [1.13,1,.88].forEach((v,c)=>far[b+c]=Math.max(0,e.data[a+c])*k*v+lo*[1.1,.93,.76][c]);   // calmer copy as the view behind; lo keeps the room's dark doorway from reading as a black block
+  }
+  const [t,bg]=[out,far].map(d=>{const t=new T.DataTexture(Uint16Array.from(d,T.DataUtils.toHalfFloat),w,h,T.RGBAFormat,T.HalfFloatType);
+  return Object.assign(t,{mapping:T.EquirectangularReflectionMapping,minFilter:T.LinearFilter,magFilter:T.LinearFilter,colorSpace:T.LinearSRGBColorSpace,needsUpdate:true})});
+  const pm=new T.PMREMGenerator(R); scene.environment=pm.fromEquirectangular(t).texture; pm.dispose();
+  scene.background=bg; scene.backgroundBlurriness=.12; scene.environmentIntensity=.8;
+}
+const sun=new T.DirectionalLight('#ffdcae',4.2);
+sun.position.copy(SUN).multiplyScalar(9); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048); sun.shadow.radius=5; sun.shadow.bias=-.0004; sun.shadow.normalBias=.012;
+Object.assign(sun.shadow.camera,{left:-4.5,right:5.1,top:4,bottom:-4,near:2,far:18}); scene.add(sun);
+
+/* ---------- shared GLSL ---------- */
+/* st(): smoothstep that is also defined for falling edges, which GLSL's own is not (some GPUs return NaN, drawn as black blocks) */
+const ST='\nfloat st(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}\n';
+const NOISE=ST+`
+float h13(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),f.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),f.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){return vn(p)*.53+vn(p*2.03+7.1)*.27+vn(p*4.1+3.3)*.13+vn(p*8.3)*.07;}`;
+const patch=(m,key,uniforms,fn)=>{m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);fn(s)};m.customProgramCacheKey=()=>key;return m};
+const uT={value:0};
+
+/* ---------- geometry helpers ---------- */
+const smooth=(pts,n)=>new T.CatmullRomCurve3(pts.map(p=>V(p[0],p[1],0)),false,'centripetal').getSpacedPoints(n).map(p=>new T.Vector2(Math.max(0,p.x),p.y));
+const lathe=(pts,n=96)=>new T.LatheGeometry(pts,n);
+/* Tube along a curve in the XY plane, with radius r(t) and depth ratio q(t). */
+function sweep(pts,r,{n=70,m=20,q=()=>1,cap=true}={}){
+  const c=new T.CatmullRomCurve3(pts.map(p=>V(p[0],p[1],0)),false,'centripetal'),pos=[],idx=[];
+  const ring=(P,N,a,b)=>{for(let j=0;j<=m;j++){const f=j/m*2*Math.PI;pos.push(P.x+N.x*a*Math.cos(f),P.y+N.y*a*Math.cos(f),b*Math.sin(f))}};
+  let rows=0;
+  for(let i=0;i<=n;i++){const t=i/n,P=c.getPointAt(t),g=c.getTangentAt(t),N=V(-g.y,g.x,0),k=r(t);
+    if(cap&&i===0)for(const s of [1,.8,.45]){ring(P.clone().addScaledVector(g,-k*s*.9),N,k*Math.sqrt(1-s*s),k*q(t)*Math.sqrt(1-s*s));rows++}
+    ring(P,N,k,k*q(t));rows++;
+    if(cap&&i===n)for(const s of [.45,.8,1]){ring(P.clone().addScaledVector(g,k*s*.9),N,k*Math.sqrt(1-s*s),k*q(t)*Math.sqrt(1-s*s));rows++}}
+  for(let i=0;i<rows-1;i++)for(let j=0;j<m;j++){const a=i*(m+1)+j,b=a+m+1;idx.push(a,a+1,b,b,a+1,b+1)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();
+  const nr=g.attributes.normal;for(let i=0;i<rows;i++){const a=i*(m+1),b=a+m;const x=nr.getX(a)+nr.getX(b),y=nr.getY(a)+nr.getY(b),z=nr.getZ(a)+nr.getZ(b),l=Math.hypot(x,y,z)||1;nr.setXYZ(a,x/l,y/l,z/l);nr.setXYZ(b,x/l,y/l,z/l)}
+  g.userData.curve=c;return g}
+const mesh=(g,m,o={})=>{const x=new T.Mesh(g,m);x.castShadow=o.cast??true;x.receiveShadow=o.recv??true;if(o.order)x.renderOrder=o.order;return x};
+const canvas=(w,h,draw,srgb=true)=>{const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=T.SRGBColorSpace;return t};
+
+/* ---------- wood, baked on the GPU ---------- */
+const bake=(mode,planks,w=2048)=>{
+  const rt=new T.WebGLRenderTarget(w,w,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,wrapS:T.RepeatWrapping,wrapT:T.RepeatWrapping,anisotropy:8,colorSpace:T.NoColorSpace});
+  const q=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`varying vec2 u;${NOISE}
+  void main(){vec2 p=u*vec2(8.,6.5);float id=${planks?'floor(p.y/.92)':'0.'};float fy=fract(p.y/.92);
+   float k=h13(vec3(id,3.,9.)),k2=h13(vec3(id,8.,1.));vec3 q=vec3(p.x+k*37.,p.y+k2*11.,id*5.);
+   float warp=fbm(vec3(q.x*.45,q.y*1.7,id));
+   float ring=q.y*7.+warp*9.+fbm(vec3(q.x*1.3,q.y*5.,2.))*1.6;
+   float r=fract(ring);float late=st(.25,.93,r)*(1.-st(.93,1.,r));
+   float fib=vn(vec3(q.x*5.,q.y*130.,1.))*.6+vn(vec3(q.x*11.,q.y*310.,4.))*.4;
+   float pore=st(.7,.86,vn(vec3(q.x*7.,q.y*170.,7.)))*(.35+.65*(1.-late));
+   float fleck=fbm(vec3(q.x*.8,q.y*1.2,5.));
+   float gap=${planks?'st(.0,.012,fy)*st(1.,.988,fy)':'1.'};
+   vec3 c=mix(vec3(.235,.125,.064),vec3(.098,.045,.021),late*.72);
+   c*=.72+.62*fleck;c*=.84+.32*fib;c=mix(c,c*vec3(1.16,.98,.86),k);c*=.86+.3*k2;c=mix(c,c*.34,pore);c*=mix(.12,1.,gap);
+   if(${mode}==0)gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);
+   else gl_FragColor=vec4((.55+.3*fib-.45*pore-.12*late)*gap,clamp(.36+.24*fib+.28*pore+.1*fleck-.05*late+(1.-gap)*.4,0.,1.),0.,1.);}`}));
+  const s=new T.Scene();s.add(q);R.setRenderTarget(rt);R.render(s,new T.Camera());R.setRenderTarget(null);q.material.dispose();return rt.texture};
+const tone=R.toneMapping;R.toneMapping=T.NoToneMapping;
+const woodC=bake(0,true),woodH=bake(1,true),knobC=bake(0,false,1024),knobH=bake(1,false,1024);R.toneMapping=tone;
+const toLin=s=>s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>','vec4 wd=texture2D(map,vMapUv);diffuseColor.rgb*=pow(wd.rgb,vec3(2.2));');
+
+/* ---------- table, with contact shadows and the light the pot throws ---------- */
+const COT=Math.hypot(SUN.x,SUN.z)/SUN.y, tableU={uB:{value:Array.from({length:10},()=>new T.Vector4(0,0,1,0))},uPot:{value:V(0,.06,0)},uD:{value:new T.Vector2(-SUN.x,-SUN.z).normalize()},uTint:{value:new T.Color()},uFill:{value:0},uT};
+const table=mesh(new T.BoxGeometry(10,.22,8),patch(new T.MeshStandardMaterial({map:woodC,roughnessMap:woodH,bumpMap:woodH,bumpScale:.28,roughness:1}),'table',tableU,s=>{
+  toLin(s);
+  s.vertexShader=s.vertexShader.replace('void main() {','varying vec3 vW;void main(){').replace('#include <fog_vertex>','vW=(modelMatrix*vec4(transformed,1.)).xyz;');
+  s.fragmentShader=s.fragmentShader.replace('void main() {',`varying vec3 vW;uniform vec4 uB[10];uniform vec3 uPot,uTint;uniform vec2 uD;uniform float uFill,uT;${NOISE}
+  void main(){`).replace('#include <opaque_fragment>',`
+   float ao=1.;for(int i=0;i<10;i++){float d=length(vW.xz-uB[i].xy)/uB[i].z;ao*=1.-uB[i].w*exp(-d*d*d*1.6);}
+   vec2 q=vW.xz-uPot.xz;float a=dot(q,uD)-(uPot.y-.06)*${COT.toFixed(3)},b=dot(q,vec2(-uD.y,uD.x));
+   float L=${COT.toFixed(3)};vec2 e=vec2((a-L*.44)/(L*.44+.54),b/.64);float el=length(e),lift=1./(1.+max(0.,uPot.y-.06)*2.);
+   float m=st(1.06,.86,el);
+   float wb=mix(.42,.045,st(.1,1.35,a));
+   float cusp=exp(-b*b/(wb*wb))*st(.45,1.15,a);
+   float ring=exp(-(el-.93)*(el-.93)/.002025);
+   vec3 np=vec3(vW.xz*4.5,uT*.05);float f=fbm(np+fbm(np*1.4)*1.7);float fil=pow(max(0.,1.-abs(2.*f-1.)),9.);
+   vec3 light=uTint*m*(cusp*2.6*uFill+fil*(.35+.9*uFill)*(.4+cusp))+ring*vec3(1.,.86,.66)*(.35+.3*b/.64);
+   outgoingLight=outgoingLight*ao*(1.-m*.42*lift)+diffuseColor.rgb*light*1.5*lift*vec3(1.,.88,.7);
+   #include <opaque_fragment>`)}),{cast:false});
+table.position.set(0,-.11,.9);scene.add(table);
+const blob=(i,x,z,r,w)=>tableU.uB.value[i].set(x,z,r,w);
+
+/* ---------- materials ---------- */
+const gold=new T.MeshStandardMaterial({color:'#d9a441',metalness:1,roughness:.2});
+const walnut=patch(new T.MeshPhysicalMaterial({map:knobC,roughnessMap:knobH,bumpMap:knobH,bumpScale:.6,roughness:.9,clearcoat:.25,clearcoatRoughness:.35}),'walnut',{},toLin);
+/* Glass, streams: reflections stay at full strength over a see-through body; solid pieces also bend the room. */
+const glassMat=({key='shell',base=.03,edge=.5,bend=0,tint=[.86,.94,.9],side=T.FrontSide,cut='',extra='',uniforms={}})=>patch(
+  new T.MeshPhysicalMaterial({color:'#000',roughness:.02,ior:1.52,specularIntensity:1,transparent:true,premultipliedAlpha:true,depthWrite:false,side}),'g'+key+side,
+  {uTint:{value:new T.Color(...tint)},uA:{value:new T.Vector3(base,edge,bend)},uT,...uniforms},s=>{
+  s.vertexShader=s.vertexShader.replace('void main() {',`varying vec3 vL,vW;uniform float uT;${extra}
+   void main(){`).replace('#include <begin_vertex>','#include <begin_vertex>\nvL=position;'+(extra?'transformed+=wob(position,normal);':'')).replace('#include <fog_vertex>','vW=(modelMatrix*vec4(transformed,1.)).xyz;');
+  s.fragmentShader=s.fragmentShader.replace('void main() {',`varying vec3 vL,vW;uniform vec3 uTint,uA;${cut?POTFN:''}
+   void main(){${cut}`).replace('#include <opaque_fragment>',`
+   vec3 vd=normalize(vViewPosition);float nv=min(1.,abs(dot(normal,vd)));float fr=pow(1.-nv,2.6);
+   vec3 rd=refract(-vd,normal,1./1.45);rd=refract(rd,normalize(normal*-.35-vd*.65)*-1.,1.);
+   vec3 bent=textureCubeUV(envMap,envMapRotation*inverseTransformDirection(normalize(mix(-vd,rd-normal*.9,.7)),viewMatrix),.06).rgb*envMapIntensity;
+   float al=clamp(uA.x+uA.y*fr,0.,1.);
+   vec3 body=mix(vec3(.10,.12,.11)+bent*.35,bent*.8,uA.z)*uTint;
+   vec3 lit=totalSpecular+body*al;${SAFE('lit','6.')}
+   gl_FragColor=vec4(lit,al);`).replace('#include <premultiplied_alpha_fragment>','')});
+
+/* ---------- teapot ---------- */
+const inner=smooth([[0,.045],[.3,.045],[.46,.075],[.565,.17],[.615,.32],[.61,.47],[.55,.63],[.45,.76],[.365,.85],[.325,.92],[.32,.98],[.335,1.03]],110);
+const Y0=.045,Y1=1.03,NR=48,prof=Array.from({length:NR},(_,i)=>{const y=lerp(Y0,Y1,i/(NR-1));let k=inner.findIndex(p=>p.y>=y&&p.x>.2);if(k<1)k=inner.length-1;const a=inner[k-1],b=inner[k];return b.y-a.y>1e-5?lerp(a.x,b.x,clamp((y-a.y)/(b.y-a.y),0,1)):b.x});
+const rAt=y=>{if(y<Y0||y>Y1)return-1;const f=(y-Y0)/(Y1-Y0)*(NR-1),i=Math.min(NR-2,f|0);return lerp(prof[i],prof[i+1],f-i)};
+const spoutPts=[[.5,.27],[.68,.3],[.83,.43],[.92,.64],[1.01,.84],[1.14,.95]], spoutR=t=>.05+.085*Math.pow(1-t,1.7)+.006*Math.pow(t,8), WALL=.013;
+const spoutG=sweep(spoutPts,spoutR,{cap:false,m:32}), spC=spoutG.userData.curve, NS=12;
+const spSeg=Array.from({length:NS},(_,i)=>{const t=i/(NS-1),p=spC.getPointAt(t);return new T.Vector4(p.x,p.y,0,spoutR(t)-WALL)});
+const TIP=spC.getPointAt(1), TDIR=spC.getTangentAt(1);
+const POTFN=`uniform float uR[${NR}];uniform vec4 uSp[${NS}];uniform mat4 uInv;
+float bodyIn(vec3 p){float f=(p.y-${Y0})/${(Y1-Y0).toFixed(4)}*${(NR-1).toFixed(1)};if(f<0.||f>${(NR-1).toFixed(1)})return -1.;int i=int(min(f,${(NR-2).toFixed(1)}));return mix(uR[i],uR[i+1],f-float(i))-length(p.xz);}
+float spoutIn(vec3 p){float b=-9.;for(int i=0;i<${NS-1};i++){vec3 d=uSp[i+1].xyz-uSp[i].xyz,e=p-uSp[i].xyz;float h=clamp(dot(e,d)/dot(d,d),0.,1.);b=max(b,mix(uSp[i].w,uSp[i+1].w,h)-length(e-d*h));}return b;}`;
+const potU={uR:{value:prof},uSp:{value:spSeg},uInv:{value:new T.Matrix4()}};
+
+const pot=new T.Group();scene.add(pot);
+{
+  const outer=inner.map((p,i)=>{const a=inner[Math.max(0,i-1)],b=inner[Math.min(inner.length-1,i+1)],l=Math.hypot(b.x-a.x,b.y-a.y);return new T.Vector2(Math.max(0,p.x+(b.y-a.y)/l*.022),p.y-(b.x-a.x)/l*.026)});
+  const lip=[[.356,1.045],[.35,1.056],[.34,1.052]].map(p=>new T.Vector2(...p));
+  const shell=lathe([...outer,...lip,...[...inner].reverse()],128);
+  const back=o=>mesh(o,glassMat({side:T.BackSide,edge:.35}),{cast:false,recv:false,order:1}),front=o=>mesh(o,glassMat({edge:.6}),{cast:false,recv:false,order:6});
+  pot.add(back(shell),front(shell));
+  const cut='if(bodyIn(vL)>-.012)discard;',o={cut,uniforms:potU};
+  const inG=sweep(spoutPts,t=>spoutR(t)-WALL,{cap:false,m:32});
+  for(const g of [spoutG,inG])pot.add(mesh(g,glassMat({key:'cut',side:T.BackSide,edge:.4,...o}),{cast:false,recv:false,order:1}),mesh(g,glassMat({key:'cut',edge:.75,base:.05,...o}),{cast:false,recv:false,order:6}));
+  const tipRing=mesh(new T.TorusGeometry(spoutR(1)-WALL/2,WALL/1.7,12,40),glassMat({key:'solid',base:.3,edge:.7,bend:.8}),{cast:false,recv:false,order:7});
+  tipRing.position.copy(TIP);tipRing.quaternion.setFromUnitVectors(V(0,0,1),TDIR);pot.add(tipRing);
+  const handle=sweep([[-.5,.69],[-.66,.8],[-.86,.84],[-1.02,.74],[-1.05,.55],[-.97,.37],[-.8,.25],[-.57,.22]],t=>.041+.022*Math.pow(Math.abs(2*t-1),6),{q:()=>1.15,m:28});
+  pot.add(mesh(handle,glassMat({key:'cut',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,edge:.5,bend:1}),{cast:false,recv:false,order:7}));
+}
+const POT0=V(-.12,.06,0), YAW0=-.3;
+/* lid */
+const lid=new T.Group();scene.add(lid);
+{
+  const g=lathe(smooth([[0,.135],[.12,.128],[.24,.095],[.33,.04],[.372,.018],[.375,.004],[.35,-.002],[.298,.002],[.294,-.075],[.283,-.08],[.276,-.07],[.274,.012],[.2,.085],[.1,.11],[0,.115]].reverse(),90),96);
+  lid.add(mesh(g,glassMat({side:T.BackSide,edge:.35}),{cast:false,recv:false,order:8}),mesh(g,glassMat({edge:.62,base:.04}),{cast:false,recv:false,order:9}));
+  const k=mesh(lathe(smooth([[0,.29],[.045,.285],[.075,.255],[.078,.225],[.055,.185],[.036,.165],[.04,.15],[.048,.142],[0,.14]].reverse(),40),48),walnut);lid.add(k);
+  const c=mesh(lathe(smooth([[0,.146],[.05,.146],[.056,.138],[.05,.128],[0,.128]].reverse(),16),48),gold);lid.add(c);
+}
+const LIDON=V(0,1.058,0), LIDOFF=V(.42,.085,-1.35)      /* chosen afresh each time it comes off */;
+
+/* ---------- water ---------- */
+const waterU={...potU,uT,uLevel:{value:0},uSig:{value:new T.Vector3()},uS:{value:0},uPl:{value:0},uBag:{value:V(0,.2,0)},uHit:{value:new T.Vector4(0,0,0,0)},uAg:{value:0}};
+const waterMat=mode=>patch(new T.MeshPhysicalMaterial({color:'#fff',roughness:.0,ior:1.33,transmission:1,thickness:1,attenuationDistance:1,attenuationColor:'#fff'}),'water'+mode,{...waterU},s=>{
+  s.fragmentShader=s.fragmentShader.replace('void main() {',`${POTFN}${NOISE}
+   uniform float uT,uLevel,uS,uPl,uAg;uniform vec3 uSig,uBag;uniform vec4 uHit;
+   float brew(vec3 p){vec3 q=vec3(p.x*4.6,p.y*2.3+uT*.10,p.z*4.6);q+=1.9*vec3(fbm(q*.8+uT*.05),0.,fbm(q*.8+9.-uT*.04));
+    float d=length((p-uBag).xz);float n=st(.40,.66,fbm(q));
+    return uS+uPl*(n*1.25*exp(-d*2.3)*st(uBag.y+.62,uBag.y+.1,p.y)+.5*exp(-max(0.,p.y-.13)*9.)*n+.35*exp(-d*7.)*st(uBag.y+.5,uBag.y+.2,p.y));}
+   void main() {
+   vec3 lp=(uInv*vec4(vWorldPosition,1.)).xyz;float ins=max(bodyIn(lp),spoutIn(lp));
+   ${mode===0?'if(vWorldPosition.y>uLevel)discard;':mode===1?'if(vWorldPosition.y>uLevel||bodyIn(lp)>.004)discard;':'if(ins<0.)discard;'}`)
+  .replace('#include <normal_fragment_maps>',mode===2?`
+   vec2 sl=vec2(vn(vec3(vWorldPosition.xz*7.,uT*.9)),vn(vec3(vWorldPosition.zx*7.+20.,uT*.9)))-.5;sl*=.03+uAg*.5;
+   vec2 dh=vWorldPosition.xz-uHit.xy;float dl=length(dh)+1e-4;sl+=dh/dl*uHit.z*cos(dl*52.-uT*20.)*exp(-dl*4.5);
+   vec2 rad=normalize(vWorldPosition.xz-(inverse(uInv)*vec4(0.,lp.y,0.,1.)).xz+1e-5);float mn=st(.035,0.,ins)*step(-spoutIn(lp),1.);sl+=rad*mn*1.1;
+   normal=normalize((viewMatrix*vec4(-sl.x,1.,-sl.y,0.)).xyz);`:'')
+  .replace('#include <transmission_fragment>',T.ShaderChunk.transmission_fragment
+    .replace('material.thickness = thickness;',`vec3 wv=normalize(cameraPosition-vWorldPosition);vec3 wn=inverseTransformDirection(normal,viewMatrix);
+     vec3 rr=refract(-wv,wn,1./1.33);const float BEND=.38;
+     float chord=${mode===0?'1.18*max(.06,dot(-rr,wn))*min(1.,.35+(uLevel-vWorldPosition.y)*3.)':mode===1?'.1':'max(.03,(uLevel-.11))/max(.35,-rr.y)*min(1.,.25+ins*4.)'};material.thickness=chord*BEND;`)
+    .replace('material.attenuationColor = attenuationColor;',`vec3 mid=(uInv*vec4(vWorldPosition+rr*chord*.5,1.)).xyz;
+     float den=brew(mid);vec3 tau=(uSig*den+vec3(.36,.11,.075))*chord;material.attenuationColor=exp(-tau/max(.001,material.thickness));`)+`
+   totalDiffuse+=exp(-tau*.8)*(1.-exp(-den*chord*2.4))*vec3(1.,.84,.62)*.13;`)});
+const wIn=inner.map(p=>new T.Vector2(Math.max(0,p.x-.003),p.y+.002));
+const waterBody=mesh(lathe(wIn,96),waterMat(0),{cast:false,recv:false}),waterSp=mesh(sweep(spoutPts,t=>spoutR(t)-WALL-.002,{cap:false,m:24}),waterMat(1),{cast:false,recv:false});
+/* profile runs bottom to top, so the lathe already faces outward */
+pot.add(waterBody,waterSp);
+const waterTop=mesh(new T.PlaneGeometry(3,3).rotateX(-Math.PI/2),waterMat(2),{cast:false,recv:false});scene.add(waterTop);
+/* Volume <-> level for any tilt: fill sampled interior points from the bottom up. */
+const pts=[];let VTOT;{const box=[-.63,1.2,Y0,1.03,-.63,.63];let hit=0;const N=60000;
+  for(let i=0;i<N;i++){const p=V(lerp(box[0],box[1],rnd()),lerp(box[2],box[3],(i+.5)/N),lerp(box[4],box[5],rnd()));
+    let ok=rAt(p.y)>Math.hypot(p.x,p.z);
+    if(!ok&&p.x>.3)for(let k=0;k<NS-1&&!ok;k++){const a=spSeg[k],b=spSeg[k+1],dx=b.x-a.x,dy=b.y-a.y,h=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy),0,1);ok=Math.hypot(p.x-a.x-dx*h,p.y-a.y-dy*h,p.z)<lerp(a.w,b.w,h)}
+    if(ok){hit++;if(hit%4===0)pts.push(p)}}
+  VTOT=hit/N*(box[1]-box[0])*(box[3]-box[2])*(box[5]-box[4])}
+const hs=new Float32Array(pts.length);
+function levelFor(vol){const m=pot.matrixWorld.elements;let lo=1e9,hi=-1e9;
+  for(let i=0;i<pts.length;i++){const p=pts[i],h=m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13];hs[i]=h;if(h<lo)lo=h;if(h>hi)hi=h}
+  if(vol<=1e-4)return lo-.05;const want=vol/VTOT*pts.length,w=.012;
+  for(let k=0;k<13;k++){const mid=(lo+hi)/2;let c=0;for(let i=0;i<hs.length;i++){const d=(mid-hs[i])/w+.5;c+=d>=1?1:d<=0?0:d}if(c<want)lo=mid;else hi=mid}return(lo+hi)/2}
+const VMAX=pts.reduce((a,p)=>a+(p.y<.8),0)/pts.length*VTOT;
+
+/* bubbles: silvery, as air under water is; seen through the water because they are opaque */
+const bubM=new T.MeshStandardMaterial({color:'#eef4f4',metalness:1,roughness:.03}),NB=54,NC=70;
+const bub=new T.InstancedMesh(new T.SphereGeometry(1,12,8),bubM,NB+NC);bub.frustumCulled=false;scene.add(bub);
+const bs=Array.from({length:NB},()=>({life:0,p:V(0,0,0),r:0,ph:rnd()*9})), cl=Array.from({length:NC},()=>{const y=.05+.72*Math.pow(rnd(),2.2),a=rnd()*6.283,r=y<.06?rnd()*.42:rAt(y)-.007;return{p:V(Math.cos(a)*r,y,Math.sin(a)*r),r:.0025+rnd()*.0045}});
+
+/* ---------- porcelain ---------- */
+const ink=['#27407f','#3b5a9e','#5b7bb8','#1d2f63'];
+const sprig=(W,H,reps,amp)=>canvas(W,H,(g,w,h)=>{
+  g.fillStyle='#fbf8f1';g.fillRect(0,0,w,h);
+  const leaf=(x,y,a,l)=>{for(const o of [-w,0,w]){g.save();g.translate(x+o,y);g.rotate(a);const gr=g.createLinearGradient(0,-l*.2,l,l*.2);gr.addColorStop(0,ink[(l|0)%3]);gr.addColorStop(1,ink[((l|0)+1)%3]+'b0');g.fillStyle=gr;g.beginPath();g.moveTo(0,0);g.bezierCurveTo(l*.25,-l*.34,l*.75,-l*.26,l,0);g.bezierCurveTo(l*.7,l*.22,l*.3,l*.26,0,0);g.fill();
+    g.strokeStyle='#fbf8f1cc';g.lineWidth=Math.max(1,l*.022);g.beginPath();g.moveTo(l*.06,0);g.quadraticCurveTo(l*.5,-l*.05,l*.92,0);for(let i=1;i<5;i++){g.moveTo(l*i*.18,-l*.02);g.lineTo(l*(i*.18+.12),-l*.13);g.moveTo(l*i*.18,-l*.02);g.lineTo(l*(i*.18+.12),l*.1)}g.stroke();g.restore()}};
+  const bloom=(x,y,r)=>{for(const o of [-w,0,w]){for(let i=0;i<5;i++){const a=i*1.2566+x;g.fillStyle='#ffffff';g.strokeStyle=ink[1];g.lineWidth=r*.07;g.beginPath();g.ellipse(x+o+Math.cos(a)*r*.55,y+Math.sin(a)*r*.55,r*.52,r*.42,a,0,7);g.fill();g.stroke()}
+    g.fillStyle='#d9a441';for(let i=0;i<14;i++){const a=i*2.4,q=r*.07*Math.sqrt(i);g.beginPath();g.arc(x+o+Math.cos(a)*q,y+Math.sin(a)*q,r*.055,0,7);g.fill()}}};
+  const stem=x=>h*.5+Math.sin(x/w*2*Math.PI*reps)*h*amp;
+  g.strokeStyle=ink[3];g.lineWidth=h*.012;g.lineCap='round';g.beginPath();for(let x=-20;x<=w+20;x+=6)g.lineTo(x,stem(x));g.stroke();
+  const n=reps*7;for(let i=0;i<n;i++){const x=(i+.3*rnd())*w/n,y=stem(x),sl=Math.atan2(stem(x+4)-y,4),up=i%2?1:-1;leaf(x,y,sl+up*(.75+rnd()*.35),h*(.2+rnd()*.11))}
+  for(let i=0;i<reps*2;i++){const x=(i+.62)*w/reps/2;bloom(x,stem(x)+(i%2?-1:1)*h*.14,h*.082)}
+});
+const porc=map=>new T.MeshPhysicalMaterial({color:map?'#fff':'#fbf8f1',map:map||null,roughness:.16,clearcoat:1,clearcoatRoughness:.03,ior:1.54,envMapIntensity:1});
+const plain=porc(),texC=sprig(2048,512,2,.1),texS=sprig(4096,512,5,.1);
+const cupIn=smooth([[0,.05],[.12,.054],[.2,.076],[.272,.135],[.322,.23],[.345,.33],[.362,.44]],50);
+const cupG={out:lathe(smooth([[.186,.012],[.19,.034],[.25,.078],[.31,.16],[.345,.26],[.362,.36],[.376,.442]],60),96),
+  foot:lathe(smooth([[0,.03],[.15,.028],[.163,.004],[.175,0],[.186,.006],[.187,.014]],30),64),
+  inn:lathe([...cupIn].reverse(),96),rim:new T.TorusGeometry(.369,.0078,10,96).rotateX(Math.PI/2),
+  han:sweep([[.364,.366],[.415,.402],[.5,.385],[.53,.3],[.49,.205],[.4,.14],[.287,.118]],t=>.02+.008*Math.pow(Math.abs(2*t-1),5),{q:t=>1.35,m:18,cap:false}),
+  sUnder:lathe(smooth([[0,.018],[.19,.018],[.2,.002],[.225,0],[.238,.012],[.41,.046],[.565,.1]],50),96),
+  sTop:lathe(smooth([[.565,.113],[.5,.088],[.42,.066],[.3,.047]],40),96),sMid:lathe(smooth([[.3,.047],[.25,.038],[.23,.031],[.1,.031],[0,.031]],24),96),
+  sRim:new T.TorusGeometry(.566,.0078,10,96).rotateX(Math.PI/2)};
+/* inner lathes run downward, so they face up and in; flip the sprig strip the right way round */
+const mC=porc(texC),mS=porc(texS);
+/* the pot's stand: white, so the tea glows against it */
+const stand=new T.Group();stand.add(mesh(lathe(smooth([[0,.06],[.55,.06],[.66,.06],[.685,.052],[.69,.03],[.685,.008],[.66,0],[0,0]].reverse(),60),96),porc()),mesh(new T.TorusGeometry(.682,.0085,10,120).rotateX(Math.PI/2),gold).translateY(.05));scene.add(stand);
+/* spoon */
+const spoonG=(()=>{const n=60,m=14,pos=[],idx=[];const w=t=>t<.62?lerp(.024,.0095,ss(t,.04,.45))*Math.sqrt(Math.min(1,t/.03+.05)):.0095+.066*Math.pow(Math.sin(Math.PI*clamp((t-.62)/.38,0,1)),.62)*(1-.12*ss(t,.8,1));
+  for(const side of [1,-1])for(let i=0;i<=n;i++){const t=i/n,W=t===1?.0005:w(t),b=ss(t,.62,.72)*ss(1.02,t,.9)*0+ss(t,.62,.74)*(1-ss(t,.93,1.01)),y=.05*Math.pow(1-t,1.6)+.012-.0*t;
+    for(let j=0;j<=m;j++){const v=j/m*2-1;pos.push((t-.5)*1.02,y+.035*ss(t,.62,.55)*0+(v*v-1)*.03*b+(side*.0045*Math.sqrt(Math.max(0,1-v*v*.9))),v*W)}}
+  const N=(n+1)*(m+1);for(let s=0;s<2;s++)for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=s*N+i*(m+1)+j,b=a+m+1;s?idx.push(a,b,a+1,b,b+1,a+1):idx.push(a,a+1,b,b,a+1,b+1)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g})();
+const spoonM=gold.clone();spoonM.side=T.DoubleSide;
+const CUPS=[[1.72,-.42,.5],[1.95,.9,-.35],[.82,1.62,-.8],[-.55,1.75,-2.3]],cups=[];
+const cupVol=[0];for(let i=1;i<cupIn.length;i++){const a=cupIn[i-1],b=cupIn[i];cupVol.push(cupVol[i-1]+Math.PI*(a.x*a.x+a.x*b.x+b.x*b.x)/3*(b.y-a.y))}
+const cupAt=v=>{let i=1;while(i<cupIn.length-1&&cupVol[i]<v)i++;const k=clamp((v-cupVol[i-1])/(cupVol[i]-cupVol[i-1]||1),0,1);return[lerp(cupIn[i-1].x,cupIn[i].x,k),lerp(cupIn[i-1].y,cupIn[i].y,k)]};
+CUPS.forEach(([x,z,a],i)=>{const g=new T.Group();g.position.set(x,0,z);
+  const c=new T.Group();c.position.y=.031;c.rotation.y=a;
+  c.add(mesh(cupG.out,mC),mesh(cupG.foot,plain),mesh(cupG.inn,plain),mesh(cupG.rim,gold).translateY(.445),mesh(cupG.han,plain));
+  const u={uSig:waterU.uSig,uT,uS:{value:0},uH:{value:0},uRp:{value:0}};
+  const tea=mesh(new T.CircleGeometry(1,72).rotateX(-Math.PI/2),patch(new T.MeshPhysicalMaterial({color:'#fbf8f1',roughness:.015,ior:1.33,specularIntensity:1.3}),'cuptea',u,s=>{
+    s.vertexShader=s.vertexShader.replace('void main() {','varying vec3 vL;void main(){').replace('#include <begin_vertex>','#include <begin_vertex>\nvL=position;');
+    s.fragmentShader=s.fragmentShader.replace('void main() {',`varying vec3 vL;uniform vec3 uSig;uniform float uS,uH,uT,uRp;${NOISE}void main(){`)
+     .replace('#include <color_fragment>',`float r=length(vL.xz);float dp=uH*(1.-pow(r,3.6))+.004;diffuseColor.rgb*=exp(-(uSig*uS*1.25+vec3(.5,.16,.12))*dp*4.6)*(.9+.1*st(1.,.96,r));`)
+     .replace('#include <normal_fragment_maps>',`vec2 sl=(vec2(vn(vec3(vL.xz*5.,uT*.7)),vn(vec3(vL.zx*5.+9.,uT*.7)))-.5)*(.02+uRp*.35);sl+=vL.xz/max(r,.01)*(uRp*.35*cos(r*22.-uT*19.)*exp(-r*1.6)+.7*st(.95,1.,r));normal=normalize((viewMatrix*vec4(-sl.x,1.,-sl.y,0.)).xyz);`)}),{cast:false});
+  tea.visible=false;c.add(tea);
+  const sp=mesh(spoonG,spoonM);sp.position.set(Math.cos(a+1.2)*.0,.082,0);const h=new T.Group();h.rotation.y=a+1.75;sp.position.set(0,.092,.445);sp.rotation.set(.17,0,.03);h.add(sp);
+  g.add(c,mesh(cupG.sUnder,plain),mesh(cupG.sTop,mS),mesh(cupG.sMid,plain),mesh(cupG.sRim,gold).translateY(.107),h);
+  scene.add(g);cups.push({g,c,tea,u,x,z,rip:0})});
+
+/* ---------- copper kettle ---------- */
+const ket=new T.Group();scene.add(ket);let KTIP,KDIR;
+{
+  const ham=canvas(512,512,(g,w)=>{g.fillStyle='#808080';g.fillRect(0,0,w,w);for(let i=0;i<900;i++){const x=rnd()*w,y=rnd()*w,r=14+rnd()*12;for(const ox of [-w,0,w])for(const oy of [-w,0,w]){if(x+ox<-30||x+ox>w+30||y+oy<-30||y+oy>w+30)continue;const q=g.createRadialGradient(x+ox,y+oy,0,x+ox,y+oy,r);q.addColorStop(0,'#5c5c5c');q.addColorStop(.8,'#8c8c8cc0');q.addColorStop(1,'#80808000');g.fillStyle=q;g.beginPath();g.arc(x+ox,y+oy,r,0,7);g.fill()}}},false);ham.repeat.set(5,2);
+  const cu=new T.MeshPhysicalMaterial({color:'#e8a077',metalness:1,roughness:.19,bumpMap:ham,bumpScale:1.4}),cp=new T.MeshStandardMaterial({color:'#e8a077',metalness:1,roughness:.15});
+  ket.add(mesh(lathe(smooth([[0,0],[.46,0],[.545,.025],[.575,.1],[.565,.24],[.5,.42],[.39,.56],[.295,.63],[.28,.665]],70),96),cu));
+  ket.add(mesh(new T.TorusGeometry(.285,.014,12,72).rotateX(Math.PI/2).translate(0,.668,0),cp),mesh(lathe(smooth([[.275,.672],[.2,.712],[.1,.735],[0,.74]],24),72),cp));
+  ket.add(mesh(lathe(smooth([[.02,.735],[.024,.765],[.055,.79],[.058,.82],[.035,.845],[0,.85]],24),36),walnut));
+  const g=sweep([[.45,.14],[.66,.16],[.8,.28],[.85,.46],[.9,.64],[1.02,.74],[1.16,.71]],t=>.034+.045*Math.pow(1-t,2.4),{cap:false,m:24});ket.add(mesh(g,cp));
+  const inn=mesh(new T.CircleGeometry(.03,20),new T.MeshBasicMaterial({color:'#140a06'}));KTIP=g.userData.curve.getPointAt(1);KDIR=g.userData.curve.getTangentAt(1);inn.position.copy(KTIP);inn.quaternion.setFromUnitVectors(V(0,0,1),KDIR);ket.add(inn);
+  ket.add(mesh(sweep([[-.36,.59],[-.5,.72],[-.68,.82],[-.83,.76],[-.88,.6],[-.86,.4]],t=>.034+.008*Math.sin(t*3.1),{q:()=>1.2,m:18}),walnut),mesh(sweep([[-.27,.56],[-.36,.6],[-.43,.665]],()=>.024,{n:16}),cp));
+}
+const KET0=V(-2.0,0,-1.25),KYAW0=-.5;ket.position.copy(KET0);ket.rotation.set(0,KYAW0,0);
+
+/* ---------- tea leaves ---------- */
+const leafG=k=>{const n=12,m=4,pos=[],idx=[],q=[.9,1.7,2.6][k],tw=[2.2,1.1,3.4][k];
+  for(let i=0;i<=n;i++){const t=i/n,w=.17*Math.pow(Math.sin(Math.PI*clamp(t*.96+.02,0,1)),.7)*(1+.25*Math.sin(t*19+k)),bend=q*(t-.5);
+    for(let j=0;j<=m;j++){const v=(j/m-.5)*2,a=v*1.7+tw*t,r=w*.62;pos.push(Math.sin(bend)/q+Math.sin(t*9+k)*.02,(1-Math.cos(bend))/q+Math.sin(a)*r,Math.cos(a)*r+Math.sin(t*6)*.05)}}
+  for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=i*(m+1)+j,b=a+m+1;idx.push(a,a+1,b,b,a+1,b+1)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g};
+const LG=[0,1,2].map(leafG),leafM=new T.MeshStandardMaterial({roughness:.62,side:T.DoubleSide}),dum=new T.Object3D(),leafSets=[];
+const leaves=(n,parent,place)=>LG.map((g,k)=>{const im=new T.InstancedMesh(g,leafM,n);im.castShadow=im.receiveShadow=true;im.frustumCulled=false;const it=Array.from({length:n},(_,i)=>{const o={e:new T.Euler(rnd()*6.3,rnd()*6.3,rnd()*6.3),s:.055+rnd()*.055,c:rnd()*4|0,l:.75+rnd()*.6,ph:rnd()*9};place(o,i);return o});
+  it.forEach((o,i)=>{dum.position.copy(o.p);dum.rotation.copy(o.e);dum.scale.setScalar(o.s);dum.updateMatrix();im.setMatrixAt(i,dum.matrix)});parent.add(im);const r={im,it};leafSets.push(r);return r});
+const tintLeaves=()=>{mound.color.set(TEAS[S.tea].leaf[2]).multiplyScalar(.6);leafSets.forEach(({im,it})=>{it.forEach((o,i)=>im.setColorAt(i,new T.Color(TEAS[S.tea].leaf[o.c]).multiplyScalar(o.l)));im.instanceColor.needsUpdate=true})};
+/* a bowl of loose leaves, and a few that got away */
+let mound;const BOWL=[-1.95,1.42],bowl=new T.Group();{const b=bowl;const cel=porc();cel.color.set('#9db8a6');cel.roughness=.25;
+  b.add(mesh(lathe(smooth([[0,.02],[.14,.018],[.155,0],[.175,.002],[.18,.025],[.29,.09],[.36,.2],[.378,.235],[.366,.238],[.345,.2],[.27,.1],[.16,.05],[0,.04]],80),80),cel));scene.add(b);
+  const heap=r=>.165+.10*Math.cos(Math.min(1,r/.33)*1.45);
+  mound=new T.MeshStandardMaterial({roughness:.95});b.add(mesh(lathe(Array.from({length:20},(_,i)=>{const r=.325*(1-i/19);return new T.Vector2(r,heap(r)-.012)}),48),mound));
+  leaves(330,b,o=>{const r=.305*Math.sqrt(rnd()),a=rnd()*6.283;o.e.x=(rnd()-.5)*1.1;o.e.z=(rnd()-.5)*1.1;o.s*=1.15;o.p=V(Math.cos(a)*r,heap(r)+rnd()*.014,Math.sin(a)*r)});
+  leaves(13,scene,o=>{const a=rnd()*6.283,r=.42+rnd()*rnd()*.7;o.p=V(BOWL[0]+.25+Math.cos(a)*r,.012,BOWL[1]-.1+Math.sin(a)*r*.8);if(Math.hypot(o.p.x-BOWL[0],o.p.z-BOWL[1])<.42)o.p.x+=.6;o.e.x*=.05;o.e.z*=.05})}
+
+/* ---------- pyramid tea bag ---------- */
+const bag=new T.Group();scene.add(bag);const EDGE=.48,BH=EDGE*.8165,CR=EDGE/Math.sqrt(3);
+const weave=canvas(128,128,(g,w)=>{g.clearRect(0,0,w,w);g.fillStyle='#fff';g.globalAlpha=.16;g.fillRect(0,0,w,w);const n=8,s=w/n;for(let i=0;i<n;i++)for(let j=0;j<n;j++){g.globalAlpha=(i+j)%2?.95:.62;g.fillRect(i*s,j*s,s,s*.3);g.globalAlpha=(i+j)%2?.62:.95;g.fillRect(i*s,j*s,s*.3,s)}});weave.repeat.set(9,9);
+const bagM=new T.MeshPhysicalMaterial({color:'#fffaf0',map:weave,alphaToCoverage:true,side:T.DoubleSide,roughness:.42,sheen:.6,sheenColor:new T.Color('#fff'),sheenRoughness:.4}),seamM=new T.MeshStandardMaterial({color:'#f5ecd9',roughness:.6});
+const apex=V(0,BH,0),base=[0,1,2].map(i=>V(Math.sin(i*2.0944)*CR,0,Math.cos(i*2.0944)*CR));
+{
+  const cen=V(0,BH*.25,0);
+  const face=(A,B,C)=>{const n=16,pos=[],uv=[],idx=[],id={};const N=B.clone().sub(A).cross(C.clone().sub(A)).normalize();if(N.dot(A.clone().sub(cen))<0){[B,C]=[C,B];N.negate()}
+    for(let i=0;i<=n;i++)for(let j=0;j<=n-i;j++){const a=i/n,b=j/n,c=1-a-b;id[i+'_'+j]=pos.length/3;const p=V(0,0,0).addScaledVector(A,a).addScaledVector(B,b).addScaledVector(C,c);
+      const bl=27*a*b*c,edge=Math.min(a,b,c);p.addScaledVector(N,.034*Math.pow(bl,.6)+.006*Math.sin(a*31+b*17)*Math.min(1,edge*9)+.004*Math.sin(b*44-c*23)*Math.min(1,edge*9));pos.push(p.x,p.y,p.z);uv.push((b-c)*.5*.98+.5,a*.866)}
+    for(let i=0;i<n;i++)for(let j=0;j<n-i;j++){idx.push(id[i+'_'+j],id[(i+1)+'_'+j],id[i+'_'+(j+1)]);if(j<n-i-1)idx.push(id[(i+1)+'_'+j],id[(i+1)+'_'+(j+1)],id[i+'_'+(j+1)])}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return mesh(g,bagM,{recv:false})};
+  const [a,b,c]=base;bag.add(face(apex,a,b),face(apex,b,c),face(apex,c,a),face(a,b,c));
+  for(const [p,q,r] of [[apex,a,.005],[apex,b,.005],[apex,c,.005],[a,b,.0045],[b,c,.0045],[c,a,.0045]])bag.add(mesh(new T.TubeGeometry(new T.LineCurve3(p,q),8,r,8),seamM));
+  const crimp=mesh(new T.BoxGeometry(.05,.034,.01),seamM);crimp.position.set(0,BH+.008,0);bag.add(crimp);
+}
+const bagLeaves=leaves(58,bag,o=>{const tri=(h,k)=>{let a=rnd(),b=rnd();if(a+b>1){a=1-a;b=1-b}const f=(1-h/BH)*k;return V(0,h,0).addScaledVector(base[0],(1-a-b)*f).addScaledVector(base[1],a*f).addScaledVector(base[2],b*f)};
+  o.p=o.p0=tri(.022+BH*.42*Math.pow(rnd(),1.5),.78);o.p1=tri(.03+BH*.58*rnd(),.62)});
+let shown='',float=0;                                          // float: leaves float while under water, settle once out
+const setWet=(w,t)=>{const key=w.toFixed(3)+float.toFixed(3);if(key===shown&&(float<.02||still))return;shown=key;for(const {im,it} of bagLeaves){it.forEach((o,i)=>{dum.position.lerpVectors(o.p0,o.p1,float);dum.rotation.copy(o.e);if(float>.01){dum.position.y+=Math.sin(t*.8+o.ph)*.008*float;dum.position.x+=Math.sin(t*.6+o.ph*2)*.006*float;dum.rotation.x+=Math.sin(t*.35+o.ph)*.3*float}dum.scale.setScalar(o.s*(1+.45*w));dum.updateMatrix();im.setMatrixAt(i,dum.matrix)});im.instanceMatrix.needsUpdate=true}};
+/* its dish, string and tag */
+const DISH=V(-1.5,.031,.42),dish=new T.Group();dish.scale.setScalar(.86);dish.add(mesh(cupG.sUnder,plain),mesh(cupG.sTop,mS),mesh(cupG.sMid,plain),mesh(cupG.sRim,gold).translateY(.107));scene.add(dish);
+const tag=new T.Group();scene.add(tag);const tagC=document.createElement('canvas');tagC.width=320;tagC.height=400;const tagT=new T.CanvasTexture(tagC);tagT.colorSpace=T.SRGBColorSpace;tagT.anisotropy=8;
+const drawTag=()=>{const g=tagC.getContext('2d'),c=TEAS[S.tea].tag;g.fillStyle='#f7f0df';g.fillRect(0,0,320,400);seed=99;g.globalAlpha=.05;for(let i=0;i<1500;i++){g.fillStyle=rnd()>.5?'#6b4a20':'#fff';g.fillRect(rnd()*320,rnd()*400,1+rnd()*7,1)}g.globalAlpha=1;
+  g.fillStyle=c;g.fillRect(0,0,320,92);g.fillRect(0,376,320,24);g.save();g.translate(160,212);for(const [a,l] of [[-1.57,92],[-2.35,70],[-.79,70]]){g.save();g.rotate(a);g.beginPath();g.moveTo(-30,0);g.bezierCurveTo(l*.2,-l*.42,l*.8,-l*.3,l,0);g.bezierCurveTo(l*.8,l*.3,l*.2,l*.42,-30,0);g.fill();g.strokeStyle='#f7f0df';g.lineWidth=3;g.beginPath();g.moveTo(-20,0);g.lineTo(l*.85,0);g.stroke();g.restore()}g.restore();
+  g.font='46px Marcellus, Georgia, serif';g.textAlign='center';g.fillText(TEAS[S.tea].name,160,330);g.fillStyle='#caa24e';g.beginPath();g.arc(160,40,17,0,7);g.fill();g.fillStyle='#2a1a10';g.beginPath();g.arc(160,40,9,0,7);g.fill();tagT.needsUpdate=true};
+{const paper=new T.MeshStandardMaterial({map:tagT,roughness:.85}),edge=new T.MeshStandardMaterial({color:'#efe6d2',roughness:.9});tag.add(mesh(new T.BoxGeometry(.216,.27,.005).translate(0,-.108,0),[edge,edge,edge,edge,paper,paper]))}
+const strM=new T.MeshStandardMaterial({color:'#f2ead8',roughness:.85});const str=mesh(new T.BufferGeometry(),strM);str.frustumCulled=false;scene.add(str);
+const AZ=V(-.74,0,.67).normalize();
+const Q=(x,y,z,o)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z,o));
+/* A pose is where the bag stands and how it is turned, eight points of its string, and how the tag is turned. */
+const LAY=[[[0,0,0],[.13,-.06,.13],[.27,-.19,.25],[.38,-.288,.34],[.5,-.383,.47],[.52,-.435,.66],[.36,-.435,.8],[.27,-.435,.86]],      // over the rim of the dish
+  [[0,0,0],[.12,-.07,.12],[.23,-.22,.22],[.33,-.36,.32],[.46,-.404,.46],[.51,-.404,.66],[.36,-.404,.8],[.27,-.404,.86]]], TAGAT=[.3,.95];   // flat on the table
+const poseRest=(x,y,z,a)=>{const R=Q(0,a,0),top=y+BH+.02;return{bag:V(x,y,z),q:R.clone().multiply(Q(0,.5,0)),
+  r:LAY[y>.02?0:1].map(p=>V(p[0],0,p[2]).applyQuaternion(R).add(V(x,Math.max(.008,top+p[1]),z))),t:R.clone().multiply(Q(-Math.PI/2,0,-.45,'YXZ'))}};
+const facing=new T.Quaternion().setFromUnitVectors(V(0,0,1),AZ);
+const outR=y=>Math.max(.356,(rAt(clamp(y,Y0,1.02))||.35)+.026);
+const poseB=()=>{const L=(p)=>pot.localToWorld(p),q=new T.Quaternion().setFromRotationMatrix(pot.matrixWorld),un=new T.Quaternion().setFromAxisAngle(V(0,1,0),-YAW0);
+  const at=(r,y)=>L(AZ.clone().multiplyScalar(r).applyQuaternion(un).setY(y));const sw=still?0:Math.sin(uT.value*.7)*.006;
+  const b=L(AZ.clone().multiplyScalar(.03+sw).applyQuaternion(un).setY(.085)),top=L(AZ.clone().multiplyScalar(.03+sw).applyQuaternion(un).setY(.085+BH+.02));
+  return{bag:b,q:q.clone().multiply(un).multiply(new T.Quaternion().setFromEuler(new T.Euler(0,.35+sw*8,0))),r:[top,at(.12,.68),at(.27,.93),at(.345,1.062),at(outR(.94)+.006,.94),at(outR(.84)+.008,.84),at(outR(.72)+.01,.72),at(outR(.62)+.014,.62)],
+   t:q.multiply(un).multiply(facing).multiply(new T.Quaternion().setFromEuler(new T.Euler(-.42,0,.05)))}};
+/* held by the end of its string, at p, with the hand no lower than `hand` */
+const poseHeld=(p,lean=new T.Quaternion(),hand=0)=>{const h=p.y+BH+.02,H=Math.max(h+.53,hand),L=(s,y)=>V(p.x+AZ.x*s,y,p.z+AZ.z*s);
+  return{bag:p.clone(),q:lean.clone().multiply(Q(0,.2,0)),r:[L(0,h),L(0,lerp(h,H,.4)),L(.01,lerp(h,H,.78)),L(.05,H),L(.12,H-.03),L(.16,H-.16),L(.17,H-.3),L(.17,H-.42)],t:facing.clone()}};
+/* standing in a cup, tag over the side at angle a from the handle */
+const poseCup=(i,a)=>{const c=cups[i].c;c.updateWorldMatrix(true,false);const L=(s,y)=>c.localToWorld(V(Math.cos(a)*s,y,Math.sin(a)*s)),q=c.getWorldQuaternion(new T.Quaternion());
+  return{bag:L(-.012,.15),q:q.clone().multiply(Q(.04,a,0)),r:[[0,.562],[.13,.552],[.26,.506],[.345,.47],[.372,.4635],[.391,.449],[.397,.42],[.4,.392]].map(p=>L(...p)),t:q.multiply(Q(0,Math.PI/2-a,0)).multiply(Q(-.05,0,.04))}};
+const homePose=()=>{const h=S.bag;return h.k==='pot'?poseB():h.k==='cup'?poseCup(h.i,h.a):h.k==='dish'?poseRest(DISH.x,DISH.y,DISH.z,h.a):poseRest(h.x,0,h.z,h.a)};
+let bagA=homePose,bagB=homePose,bagMix=1,bagUp=0,bagNow=null;       // the bag is always somewhere between two poses
+const placeBag=()=>{let P=bagB();if(bagMix<1){const A=bagA(),k=bagMix,rise=Math.sin(k*Math.PI),up=(bagUp>.8?ease(Math.min(1,rise*1.6)):rise)*bagUp,mid=(a,b)=>{const v=a.clone().lerp(b,k);v.y+=up;return v};
+    P={bag:mid(A.bag,P.bag),q:A.q.clone().slerp(P.q,k),r:A.r.map((p,i)=>mid(p,P.r[i])),t:A.t.clone().slerp(P.t,k)}}
+  P.r[0]=V(0,BH+.02,0).applyQuaternion(P.q).add(P.bag);bagNow=P;bag.position.copy(P.bag);bag.quaternion.copy(P.q);
+  str.geometry.dispose();str.geometry=new T.TubeGeometry(new T.CatmullRomCurve3(P.r,false,'centripetal'),70,.0055,6);
+  tag.position.copy(P.r[7]);tag.quaternion.copy(P.t)};
+const bagTo=(d,pose,up=0)=>{const from=bagNow;bagA=()=>from;bagB=pose;bagMix=0;bagUp=up;return tween(d,k=>bagMix=ease(k))};
+const inPotNow=()=>{const l=pot.worldToLocal(bag.position.clone());return Math.hypot(l.x,l.z)<.34&&l.y<1&&l.y>-.05};
+
+/* ---------- streams, steam ---------- */
+const G=30,mkStream=()=>{const u={uTint:{value:new T.Color(.9,.96,1)}},m=mesh(new T.BufferGeometry(),glassMat({key:'stream',base:.34,edge:.6,bend:1,extra:'vec3 wob(vec3 p,vec3 n){return n*.006*(sin(p.y*34.+uT*46.)+.6*sin(p.y*71.+uT*63.+p.x*20.));}',uniforms:u}),{cast:false,recv:false,order:3});m.frustumCulled=false;m.visible=false;scene.add(m);return{m,u,on:false,head:0,tail:0,end:V(0,0,0)}};
+const stream=mkStream();
+const fall=(dir,v,h)=>{const vy=dir.y*v;return(vy+Math.sqrt(Math.max(0,vy*vy+2*G*h)))/G};
+function drawStream(st,dt,tip,dir,v,yEnd,rad){
+  const tt=fall(dir,v,tip.y-yEnd);if(st.on){st.head=Math.min(tt,st.head+dt);st.tail=0}else if(st.head>0){st.head=Math.min(tt,st.head+dt);st.tail+=dt;if(st.tail>=tt)st.head=st.tail=0}
+  st.m.visible=st.head-st.tail>.004;st.land=st.head>=tt-.001&&st.m.visible;if(!st.m.visible)return;
+  const at=t=>V(tip.x+dir.x*v*t,tip.y+dir.y*v*t-G/2*t*t,tip.z+dir.z*v*t),P=[];for(let i=0;i<=14;i++)P.push(at(lerp(st.tail,st.head,i/14)));st.end.copy(P[14]);
+  const g=new T.TubeGeometry(new T.CatmullRomCurve3(P),36,1,12),p=g.attributes.position,c=g.parameters.path;
+  for(let i=0;i<=36;i++){const q=c.getPointAt(i/36),t=lerp(st.tail,st.head,i/36);let r=rad*Math.sqrt(v/Math.hypot(v,G*t*.8));if(st.head<tt)r*=Math.sqrt(1-Math.pow(i/36,6));if(st.tail>0)r*=Math.sqrt(Math.min(1,i/6));if(st.land&&i>33)r*=1+(i-33)*.22;
+    for(let j=0;j<=12;j++){const k=i*13+j;p.setXYZ(k,q.x+(p.getX(k)-q.x)*r,q.y+(p.getY(k)-q.y)*r,q.z+(p.getZ(k)-q.z)*r)}}
+  st.m.geometry.dispose();st.m.geometry=g}
+const steamG=new T.PlaneGeometry(1,1).translate(0,.5,0),steams=Array.from({length:7},(_,i)=>{const u={uT,uA:{value:0},uSd:{value:i*7.3}},m=new T.Mesh(steamG,new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`varying vec2 u;uniform float uT,uA,uSd;${NOISE}void main(){float y=u.y;vec2 p=vec2((u.x-.5)*2.,y);p.x+=(fbm(vec3(y*2.2-uT*.32,uSd,uT*.1))-.5)*1.3*y;
+   float n=fbm(vec3(p.x*2.6,y*2.6-uT*.42,uSd+uT*.08));n=st(.36,.8,fbm(vec3(p.x*3.+n*2.2,y*2.-uT*.5+n,uSd)));
+   float w=mix(.32,.85,y);float a=n*st(w,.0,abs(p.x))*st(0.,.12,y)*pow(clamp(1.-y,0.,1.),1.4);gl_FragColor=vec4(vec3(.95),clamp(a*uA,0.,1.));}`}));m.renderOrder=20;scene.add(m);return{m,u,to:0}});
+
+/* ---------- things on the table ---------- */
+const AREA=[-3.3,3.3,-2.35,3.1],things=[],thing=(k,x,z,rad,put,i)=>{const t={k,i,r:rad,p:V(x,0,z),home:[x,z],up:0,put:()=>put(t.p)};things.push(t);t.put();return t};
+CUPS.forEach(([x,z],i)=>thing('cup',x,z,.6,p=>{const c=cups[i];c.g.position.copy(p);c.x=p.x;c.z=p.z;blob(1+i,p.x,p.z,.52,.62/(1+p.y*6))},i));
+let loose=false;                                                     // the pot is in hand, its stand stays behind
+const tPot=thing('pot',POT0.x,POT0.z,.7,p=>{POT0.set(p.x,.06+p.y,p.z);const q=stand.position;if(!loose)q.copy(p);blob(0,q.x,q.z,.86,.6/(1+q.y*6))}),
+  tKet=thing('ket',KET0.x,KET0.z,.7,p=>KET0.copy(p)),
+  tDish=thing('dish',DISH.x,DISH.z,.5,p=>{dish.position.copy(p);DISH.set(p.x,.031+p.y,p.z);blob(5,p.x,p.z,.46,.6/(1+p.y*6))}),
+  tBowl=thing('bowl',BOWL[0],BOWL[1],.39,p=>{bowl.position.copy(p);blob(6,p.x,p.z,.42,.6/(1+p.y*6))});
+const tagSpot=(x,z,a)=>[x+TAGAT[0]*Math.cos(a)+TAGAT[1]*Math.sin(a),z-TAGAT[0]*Math.sin(a)+TAGAT[1]*Math.cos(a)];
+const circles=self=>{const o=things.filter(t=>t!==self).map(t=>[t.p.x,t.p.z,t.r]),h=S.bag;
+  if(self!=='bag'&&(h.k==='table'||(h.k==='dish'&&self!==tDish))){const x=h.k==='dish'?DISH.x:h.x,z=h.k==='dish'?DISH.z:h.z;o.push([...tagSpot(x,z,h.a),.15]);if(h.k==='table')o.push([x,z,.3])}return o};
+/* nearest free place for a round footprint: [x, z, is it really free] */
+const inArea=(x,z)=>[clamp(x,AREA[0],AREA[1]),clamp(z,AREA[2],AREA[3])];
+const shove=(x,z,rad,self)=>{const o=circles(self);let ok=false;for(let n=0;n<24&&!ok;n++){ok=true;for(const [cx,cz,cr] of o){let dx=x-cx,dz=z-cz,d=Math.hypot(dx,dz);const m=cr+rad+(cr===.7&&rad===.7?.55:0);if(d<m-.002){ok=false;if(d<1e-4){dx=1;dz=0;d=1}x=cx+dx/d*m;z=cz+dz/d*m}}[x,z]=inArea(x,z)}return[x,z,ok]};
+const freeAngle=(x,z,self)=>{const loop=a=>[x+.51*Math.cos(a)+.6*Math.sin(a),z-.51*Math.sin(a)+.6*Math.cos(a)],o=circles('bag').filter(c=>!(self&&c[0]===self.p.x&&c[1]===self.p.z));let best=0,gap=-9;
+  for(let i=0;i<24;i++){const a=(i%2?-1:1)*Math.ceil(i/2)*Math.PI/12,[tx,tz]=tagSpot(x,z,a),[ax,az]=inArea(tx,tz),[lx,lz]=loop(a),g=Math.min(.02,...o.map(c=>Math.min(Math.hypot(tx-c[0],tz-c[1])-c[2]-.15,Math.hypot(lx-c[0],lz-c[1])-c[2]-.04)))-Math.hypot(tx-ax,tz-az);if(g>gap+.001){gap=g;best=a}}return best};
+const onDish=()=>({k:'dish',a:freeAngle(DISH.x,DISH.z,tDish)});
+const bagSpot=(x,z)=>{if(Math.hypot(x-DISH.x,z-DISH.z)<.5)return onDish();const [a,b,ok]=shove(x,z,.3,'bag');return ok?{k:'table',x:a,z:b,a:freeAngle(a,b)}:onDish()};
+const inCup=i=>{const c=cups[i];let a=Math.atan2(cam.position.z-c.z,cam.position.x-c.x)+c.c.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));return{k:'cup',i,a:Math.abs(a)<.9?(a<0?-.9:.9):a}};      // tag toward the viewer, clear of the handle
+
+/* ---------- picking up, tilting ---------- */
+const QY=V(0,1,0),QZ=V(0,0,1),rotOf=(yaw,tilt)=>new T.Quaternion().setFromAxisAngle(QY,yaw).multiply(new T.Quaternion().setFromAxisAngle(QZ,-tilt));
+const LOW=V(-99,.58,-99);      // a pouring vessel stays above the cups
+const carry={pot:{k:0,tilt:0,yaw:0,aim:V(0,0,0)},ket:{k:0,tilt:0,yaw:0,aim:V(0,0,0)}};
+function pose(g,c,rest,yaw0,tip,dir,v){const yaw=lerp(yaw0,c.yaw,ease(clamp(c.k*1.25-.15,0,1))),q=rotOf(yaw,c.tilt),d=dir.clone().applyQuaternion(q),t=fall(d,v,c.drop||.5);
+  const goal=c.aim.clone().sub(V(d.x*v*t,0,d.z*v*t)).sub(tip.clone().applyQuaternion(q)).max(LOW),h=ease(clamp(c.k*1.35-.35,0,1)),y=ease(clamp(c.k*1.5,0,1));
+  const w=c.k>0&&c.k<1&&c.side?ease(Math.min(1,Math.sin(Math.PI*h)*1.8)):0;
+  g.position.set(lerp(rest.x,goal.x,h)+(w&&c.side[0]*w),lerp(rest.y,goal.y,y)+Math.sin(Math.PI*ease(c.k))*.12,lerp(rest.z,goal.z,h)+(w&&c.side[1]*w));g.quaternion.copy(q);g.updateMatrixWorld(true);
+  c.tip=tip.clone().applyMatrix4(g.matrixWorld);c.dir=d}
+/* Yaw for pouring at x,z: come from where the vessel stands, but not between the cup and the viewer, and clear of tall things and of the angles in `shun`. */
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const approach=(x,z,from,yaw0,reach,tall,shun=[])=>{const want=Math.atan2(from.z-z,from.x-x);const vx=cam.position.x-x,vz=cam.position.z-z,vl=Math.hypot(vx,vz)||1;let best=want,low=1e9;
+  for(let i=0;i<48;i++){const a=want+(i%2?-1:1)*Math.ceil(i/2)*Math.PI/24,bx=x+Math.cos(a)*reach,bz=z+Math.sin(a)*reach;let c=Math.abs(wrap(a-want))+Math.max(0,(Math.cos(a)*vx+Math.sin(a)*vz)/vl-.2)*2.5;
+    for(const [tx,tz,tr] of tall)c+=Math.max(0,tr-Math.hypot(bx-tx,bz-tz))*20;for(const q of shun)c+=Math.max(0,.55-Math.abs(wrap(a-q)))*12;if(c<low){low=c;best=a}}
+  return yaw0+wrap(-(best+Math.PI)-yaw0)};
+/* extra height needed to go from a to b if t is in the way; where a vessel stands while it pours at q; the other cups, to keep clear of */
+const hopOver=(a,b,t,tall,near=1.75)=>{const dx=b.x-a.x,dz=b.z-a.z,k=clamp(((t.x-a.x)*dx+(t.z-a.z)*dz)/(dx*dx+dz*dz||1),0,1);return Math.hypot(a.x+dx*k-t.x,a.z+dz*k-t.z)<near?tall:0};
+/* how far to swing out on the way from a to b so as to pass round t */
+const detour=(a,b,t,near=1.95)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,k=clamp(((t.x-a.x)*dx+(t.z-a.z)*dz)/(l*l),0,1);let x=a.x+dx*k-t.x,z=a.z+dz*k-t.z,d=Math.hypot(x,z);if(d>=near)return null;
+  if(k<=0||k>=1||d<.05){const s=(dz*x-dx*z)<0?-1:1;x=dz/l*s;z=-dx/l*s;return[x*(near-d),z*(near-d)]}return[x/d*(near-d),z/d*(near-d)]};
+const stands=(q,yaw,r)=>({x:q.x-Math.cos(yaw)*r,z:q.z+Math.sin(yaw)*r}),others=(q,r)=>cups.filter(c=>c!==q).map(c=>[c.x,c.z,r]);
+
+/* ---------- time, sequences ---------- */
+let busy=false,now=0;const jobs=new Set();
+const tween=(d,f)=>new Promise(res=>{const j={t:0,step(dt){j.t=Math.min(1,j.t+dt/d);f(j.t);if(j.t>=1){jobs.delete(j);res()}}};jobs.add(j)});
+const until=f=>new Promise(res=>{const j={step(dt){if(f(dt)){jobs.delete(j);res()}}};jobs.add(j)});
+const lidSpot=()=>{const o=circles();let gap=-9;for(let i=0;i<48;i++){const a=-1.19+(i%2?-1:1)*Math.ceil((i%24)/2)*Math.PI/12,d=i<24?1.45:1.8,x=POT0.x+Math.cos(a)*d,z=POT0.z+Math.sin(a)*d,[ax,az]=inArea(x,z),g=Math.min(.02,...o.map(c=>Math.hypot(x-c[0],z-c[1])-c[2]-.38))-Math.hypot(x-ax,z-az);if(g>gap+.001){gap=g;LIDOFF.set(x,.085,z)}}};
+let lidK=0;const lidTo=v=>{const a=lidK;if(!a&&v)lidSpot();return a===v?Promise.resolve():tween(1,k=>lidK=lerp(a,v,ease(k)))};
+let flow=0,kflow=0,hold=false,target=-1,note='';
+const run=f=>async(...a)=>{if(busy)return;busy=true;note='';ui();try{await f(...a)}finally{busy=false;ui()}};
+
+let back=null;                                                       // where a vessel returns when it was carried off to pour
+const goBack=t=>{if(back){t.up=0;t.p.set(back[0],0,back[1]);loose=false;t.put();back=null}},origin=p=>back?{x:back[0],z:back[1]}:p;      // called while it is in the air
+const addWater=run(async(least=.17)=>{
+  if(S.vol>VMAX-.01){note='The pot is full. Pour a cup to make room.';return}
+  const c=carry.ket;c.drop=.95;c.aim=V(POT0.x+.17,1.5,POT0.z+.02);c.yaw=approach(POT0.x,POT0.z,KET0,KYAW0,1.3,[],[-YAW0,Math.PI-YAW0]);c.side=detour(KET0,stands(POT0,c.yaw,1.3),POT0,1.3);target=-1;let given=0;
+  await Promise.all([lidTo(1),(async()=>{await tween(.45,()=>0);await tween(1.25,k=>c.k=k)})()]);
+  goBack(tKet);await tween(.55,k=>c.tilt=.42*ease(k));
+  stream.on=true;stream.src='ket';stream.u.uTint.value.setRGB(.92,.97,1);
+  await until(dt=>{if(stream.land){const d=Math.min(.16*dt,VMAX-S.vol);S.strength*=S.vol/(S.vol+d||1);S.vol+=d;given+=d;bubble(dt)}return S.vol>=VMAX-.001||(given>least&&!hold)});
+  stream.on=false;hint='';await tween(.45,k=>c.tilt=.42*(1-ease(k)));
+  c.side=detour(KET0,stands(POT0,c.yaw,1.3),POT0,1.3);await Promise.all([tween(c.side?1.5:1.15,k=>c.k=1-k),(async()=>{await tween(.4,()=>0);await lidTo(0)})()]);
+});
+/* water straight from the kettle into a cup */
+const fillCup=run(async i=>{const c=carry.ket,q=cups[i];c.drop=.6;c.aim=V(q.x,1,q.z);c.yaw=approach(q.x,q.z,origin(KET0),KYAW0,1.3,[[POT0.x,POT0.z,1.4],[POT0.x+1,POT0.z+.31,.75]]);target=i;
+  c.side=detour(KET0,stands(q,c.yaw,1.3),POT0);await tween(1.5,k=>c.k=k);goBack(tKet);await tween(.5,k=>c.tilt=.42*ease(k));let given=0;
+  stream.on=true;stream.src='ket';stream.u.uTint.value.setRGB(.92,.97,1);
+  await until(dt=>{if(stream.land){const d=Math.max(0,Math.min(.045*dt,CUPV-S.cups[i]));S.cupS[i]*=S.cups[i]/(S.cups[i]+d||1);S.cups[i]+=d;given+=d;q.rip=1}return S.cups[i]>=CUPV-.0005||(given>.008&&!hold)});
+  stream.on=false;hint='';await tween(.45,k=>c.tilt=.42*(1-ease(k)));target=-1;c.side=detour(KET0,stands(q,c.yaw,1.3),POT0);await tween(1.5,k=>c.k=1-k)});
+const overPot=()=>poseHeld(V(POT0.x+AZ.x*.03,1.42,POT0.z+AZ.z*.03));
+async function sendBag(to){const was=inPotNow(),into=to.k==='pot';if(was||into)await lidTo(1);
+  if(was&&!into)await bagTo(.95,overPot);
+  if(into){if(!was){const d=Math.hypot(bag.position.x-POT0.x,bag.position.z-POT0.z),y=bag.position.y;await bagTo(clamp(d*.75+Math.abs(1.42-y)*.4,.25,1.2),overPot,y<1.1?Math.max(.55,hopOver(bag.position,POT0,KET0,.9,1.2)):0)}}
+  else{const p=to.k==='cup'?V(cups[to.i].x,.7,cups[to.i].z):to.k==='dish'?V(DISH.x,.32,DISH.z):V(to.x,.22,to.z),d=p.distanceTo(bag.position);await bagTo(clamp(d*.7,.12,1.2),()=>poseHeld(p),was?.3:d>.6?Math.max(.3,hopOver(bag.position,p,POT0,1.35,1.2),hopOver(bag.position,p,KET0,.9,1.2)):0)}
+  S.bag=to;S.inPot=into;await bagTo(into?(was?.5:1):.5,homePose);if(lidK>0)await lidTo(0)}
+const moveBag=run(()=>sendBag(S.inPot?onDish():{k:'pot'}));
+const CUPV=.078;
+const pour=run(async i=>{
+  if(i===undefined||i<0)i=S.cups.findIndex(v=>v<.02);
+  if(i<0){note='All four cups are full. Tap one to drink it.';return}
+  if(S.vol<.04){note='Not enough in the pot. Add water first.';return}
+  const c=carry.pot,q=cups[i];target=i;c.drop=.6;c.aim=V(q.x,.95,q.z);c.yaw=approach(q.x,q.z,origin(POT0),YAW0,1.4,[[KET0.x,KET0.z,1.3],...others(q,1.06)]);const s0=S.strength;
+  c.side=detour(POT0,stands(q,c.yaw,1.4),KET0);await tween(1.7,k=>c.k=k);goBack(tPot);
+  await until(dt=>{const lip=c.tip.y-.034*Math.cos(c.tilt)-.004;flow=clamp((level-lip)*1.6,0,.036);if(flow>.002){stream.on=true;stream.src='pot'}
+    const d=Math.min(flow*dt,S.vol);S.vol-=d;if(stream.land){cups[i].rip=1}
+    S.cupS[i]=(S.cupS[i]*S.cups[i]+s0*d)/(S.cups[i]+d||1);S.cups[i]+=d;c.tilt=Math.min(1.75,c.tilt+dt*(flow>.024?.05:flow>.004?.16:.75));return S.cups[i]>=CUPV||S.vol<.012||(c.tilt>=1.75&&flow<.002)});
+  stream.on=false;flow=0;const t0=c.tilt;await tween(.75,k=>c.tilt=t0*(1-ease(k)));c.side=detour(POT0,stands(q,c.yaw,1.4),KET0);await tween(1.6,k=>c.k=1-k);c.tilt=0;target=-1});
+const drink=run(async i=>{const v=S.cups[i],q=cups[i];await tween(1.5,k=>{const up=Math.sin(Math.PI*k);q.c.position.y=.031+ease(clamp(up*1.3,0,1))*.5;q.c.position.z=ease(clamp(up*1.3,0,1))*.25;q.c.rotation.x=.0;if(k>.3)S.cups[i]=v*(1-ease(clamp((k-.3)/.4,0,1)))});S.cups[i]=0});
+const cupClick=i=>S.cups[i]>.02?drink(i):pour(i);
+const tap=t=>t.k==='cup'?cupClick(t.i):t.k==='bag'?moveBag():t.k==='ket'?addWater():0;
+const reset=run(async()=>{const from=things.map(t=>[t.p.x,t.p.z]);
+  if(things.some((t,i)=>Math.hypot(from[i][0]-t.home[0],from[i][1]-t.home[1])>.01)||S.bag.k!=='dish'||S.bag.a){
+    if(S.bag.k!=='dish')await sendBag({k:'dish',a:0});const a0=S.bag.a;if(a0)tween(.5,k=>S.bag.a=a0*(1-ease(k)));
+    let todo=things.filter((t,i)=>Math.hypot(from[i][0]-t.home[0],from[i][1]-t.home[1])>.01);           // one after the other, carried as by hand, each when its place is free
+    const gap=(a,b)=>a.r+b.r+(a.r===.7&&b.r===.7?.55:0)-.03,free=(t,x,z,all)=>things.every(o=>o===t||Math.hypot(o.p.x-x,o.p.z-z)>gap(o,t)&&(!all||Math.hypot(o.home[0]-x,o.home[1]-z)>gap(o,t)));
+    const go=async(t,to)=>{const d={t,want:to,stuck:0,fly:false};let n=0;await until(dt=>{n+=dt;return carryOn(d,dt*.8)<.1||n>3});const {x,z}=t.p;t.up=0;
+      const j=tween(.15,k=>{k*=2-k;t.p.x=lerp(x,to[0],k);t.p.z=lerp(z,to[1],k);t.put()});if(to!==t.home)await j};
+    while(todo.length){let t=todo.find(t=>free(t,...t.home)),to=t?.home;if(t)todo=todo.filter(o=>o!==t);
+      else{t=todo.shift();todo.push(t);to=t.home;for(let i=1;i<200;i++){const q=inArea(t.p.x+Math.cos(i*2.4)*.3*Math.sqrt(i),t.p.z+Math.sin(i*2.4)*.3*Math.sqrt(i));if(free(t,...q,true)){to=q;break}}}      // two stand on each other's place: put one aside
+      await go(t,to)}
+    await until(()=>things.every(t=>!t.up&&t.p.y===0));
+    things.forEach(t=>{t.up=0;t.p.set(t.home[0],0,t.home[1]);t.put()});S.pos={}}
+  const v=S.vol,c=[...S.cups],s=S.strength;await Promise.all([lidTo(0),tween(1.3,k=>{S.vol=lerp(v,0,ease(k));c.forEach((x,i)=>S.cups[i]=x*(1-ease(k)))})]);S.strength=0;S.wet=0;S.steeped=0});
+
+function bubble(dt){for(const b of bs)if(b.life<=0&&rnd()<dt*9){const dep=Math.min(.32,(level-.1)*.9)*rnd();b.life=1;b.r=.004+rnd()*rnd()*.017;b.p.set(stream.end.x+(rnd()-.5)*.13,level-dep,stream.end.z+(rnd()-.5)*.13)}}
+
+/* ---------- controls ---------- */
+const litre=v=>v<.995?Math.round(v*100)*10+' ml':v.toFixed(1)+' L';
+const ui=()=>{for(const i of ['water','bag','pour','reset'])$(i).setAttribute('aria-disabled',busy);$('tip').style.opacity=busy&&innerHeight<=480?0:'';$('bag').textContent=S.inPot?'Lift the bag out':'Steep the tea bag'};
+const status=()=>{if(hint)return say(hint);if(note)return say(note);
+  if(S.bag.k==='cup'&&!busy){const i=S.bag.i,v=S.cupS[i];return say(S.cups[i]>.008?(v<.97?'The bag is steeping in a cup: ':'The cup is ready: ')+(v<.18?'a faint blush':v<.42?'light':v<.72?'well brewed':'strong')+'.':'The bag is in a cup. Hold the kettle over it to add hot water.')}if(S.vol<.015)return say('The pot is empty. Add water to begin.');const s=S.strength,b=litre(S.vol)+' in the pot. ';
+  const w=s<.02?'clear water':s<.18?'a faint blush':s<.42?'light':s<.72?'well brewed':'strong';say(b+(S.inPot&&s<.97?(S.vol>.05?'Steeping: '+w+'.':'Add water over the bag.'):s<.02?'Clear water: drop the tea bag in.':TEAS[S.tea].name+', '+w+'.'))};
+$('water').addEventListener('pointerdown',e=>{if(!hold)hold={id:e.pointerId};addWater()});for(const n of ['pointerup','pointercancel','blur'])addEventListener(n,e=>{if(n==='blur'||hold&&e.pointerId===hold.id)hold=false});
+$('water').addEventListener('click',e=>{if(e.detail===0)addWater()});$('water').addEventListener('contextmenu',e=>e.preventDefault());
+$('bag').onclick=()=>moveBag();$('pour').onclick=()=>pour();$('reset').onclick=()=>reset();
+document.querySelectorAll('[name=tea]').forEach(r=>r.onchange=()=>{S.tea=r.value;sigTo.set(...TEAS[S.tea].sigma);drawTag();tintLeaves()});
+/* ---------- hands: mouse, finger or pen ---------- */
+let drag=null,wait=null,hint='',stir=0;const ray=new T.Raycaster(),tBag={k:'bag'};
+{ /* simple invisible shapes to aim at, a little larger than the objects */
+  const hid=new T.MeshBasicMaterial({visible:false}),grip=(to,t,g,x=0,y=0,z=0,rz=0)=>{const m=new T.Mesh(g,hid);m.position.set(x,y,z);m.rotation.z=rz;m.userData.t=t;to.add(m);grips.push(m)},cyl=(a,b,h)=>new T.CylinderGeometry(a,b,h,20),ball=q=>new T.SphereGeometry(q,16,10),box=(a,b,c)=>new T.BoxGeometry(a,b,c);
+  var grips=[];
+  for(const t of things){if(t.k==='cup'){grip(cups[t.i].g,t,cyl(.43,.3,.42),0,.28);grip(cups[t.i].g,t,cyl(.6,.5,.11),0,.055);grip(cups[t.i].c,t,box(.2,.34,.1),.45,.27)}
+    if(t.k==='pot'){grip(pot,t,ball(.63),0,.45);grip(pot,t,cyl(.36,.4,.55),0,1.05);grip(pot,t,box(.95,.2,.2),.86,.6,0,.85);grip(pot,t,box(.5,.72,.16),-.82,.54);grip(stand,t,cyl(.7,.7,.07),0,.035)}
+    if(t.k==='ket'){grip(ket,t,cyl(.37,.6,.68),0,.34);grip(ket,t,cyl(.2,.3,.3),0,.72);for(const [x,y,l,a] of [[.63,.2,.3,.25],[.82,.42,.42,1.25],[1.02,.7,.36,.35]])grip(ket,t,box(l,.17,.17),x,y,0,a);grip(ket,t,box(.62,.5,.18),-.62,.62)}
+    if(t.k==='dish')grip(dish,t,cyl(.6,.5,.13),0,.065);if(t.k==='bowl')grip(bowl,t,cyl(.39,.2,.28),0,.14)}
+  grip(bag,tBag,ball(.27),0,.17);grip(tag,tBag,box(.27,.32,.07),0,-.11);
+}
+const aim=(x,y)=>ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},cam);
+const onPlane=y=>{const o=ray.ray.origin,d=ray.ray.direction;if(d.y>-.03)return null;return ray.ray.at((y-o.y)/d.y,V(0,0,0))};
+/* how near the line of sight passes to the upright through x,z, and at what height */
+const upright=(x,z)=>{const o=ray.ray.origin,d=ray.ray.direction,k=((x-o.x)*d.x+(z-o.z)*d.z)/(d.x*d.x+d.z*d.z+1e-9);return{d:Math.hypot(o.x+d.x*k-x,o.z+d.z*k-z),y:o.y+d.y*k,far:k}};
+function pick(x,y,fat){const look=(x,y)=>{aim(x,y);const h=ray.intersectObjects(grips,false);if(!h.length)return null;let a=h[0];const t=a.object.userData.t;
+    if(t.k==='pot'&&S.inPot)a=h.find(q=>q.object.userData.t===tBag)||a;                                   // the bag can be reached through the glass
+    if(t.k==='dish'&&S.bag.k==='dish'){const q=ray.intersectObjects(bag.children.slice(0,4),false)[0];if(q)return{t:tBag,at:q.point}}      // the foot of the bag, not the dish it stands on
+    if(t.k==='cup'&&S.bag.k==='cup'&&S.bag.i===t.i&&ray.ray.distanceToPoint(V(0,BH*.8,0).applyQuaternion(bag.quaternion).add(bag.position))<.17)a=h.find(q=>q.object.userData.t===tBag)||a;
+    return{t:a.object.userData.t,at:a.point}};
+  let q=look(x,y);if(!q&&fat)for(let i=0;i<8&&!q;i++)q=look(x+Math.cos(i*.785)*15,y+Math.sin(i*.785)*15);return q}
+const HINT={bag:'Dip the bag in the pot or in a cup, or set it down on the table.',pot:'Hold the teapot over a cup to pour.',ket:'Hold the kettle over the teapot or a cup to pour.',cup:'Set the cup down where you like.',dish:'Set the dish down where you like.',bowl:'Set the bowl down where you like.'};
+function lift(d){ /* the finger has moved: the object leaves the table */
+  busy=true;note='';drag=d;hint=HINT[d.t.k];$('tip').hidden=true;ui();const t=d.t;
+  if(t===tBag){d.p=bag.position.clone();d.v=V(0,0,0);d.lean=new T.Quaternion();d.hand=0;d.began=inPotNow();d.gy=clamp(d.at.y-d.p.y,.05,.4);const from=bagNow;bagA=()=>from;bagB=()=>poseHeld(d.p,d.lean,d.hand);bagMix=0;bagUp=0}
+  else{d.from=[t.p.x,t.p.z];d.off=[d.at.x-t.p.x,d.at.z-t.p.z];d.want=[...d.from];d.dwell=d.stuck=0;d.fly=false;loose=t===tPot;t.up=.05}}
+/* what stands in the way of something carried low over the table: x, z, radius, height */
+const TALL={pot:1.5,ket:1.15,cup:.55,bowl:.4,dish:.3};
+const tallOf=self=>{const o=things.filter(t=>t!==self).map(t=>[t.p.x,t.p.z,t.r,TALL[t.k]+(t===tDish&&S.bag.k==='dish'?.4:0)]);if(S.bag.k==='table')o.push([S.bag.x,S.bag.z,.3,.6]);return o};
+const follow=d=>{const h=onPlane(d.at.y);if(h)d.want=inArea(h.x-d.off[0],h.z-d.off[1])};
+/* one step toward d.want: round the pot and the kettle, over anything lower. Returns the distance left. */
+function carryOn(d,dt){const t=d.t,x0=t.p.x,z0=t.p.z,tall=things.filter(o=>o!==t&&o.r===.7).map(o=>[o.p.x,o.p.z,o.r+t.r+(t.r===.7?.55:0)+.01,o===tPot?YAW0:KYAW0,Math.hypot(o.p.x-x0,o.p.z-z0)+dt*3]);let [x,z]=d.want;
+  const wide=t.r<.7&&(d.down||Math.hypot(x-x0,z-z0)>.6)?.37:0;      // further out where the spout and the handle are
+  const out=(x,z,go=9)=>{for(let n=0;n<6;n++)for(const [cx,cz,m0,yaw,now] of tall){let dx=x-cx,dz=z-cz,e=Math.hypot(dx,dz);const m=Math.max(m0,Math.min(now+go,m0+wide*clamp((Math.abs(dx*Math.cos(yaw)-dz*Math.sin(yaw))/(e||1)-.88)/.09,0,1)));if(e<m){if(e<.01){dx=x0-cx;dz=z0-cz;e=Math.hypot(dx,dz)||1}x=cx+dx/e*m;z=cz+dz/e*m}}return[x,z]};
+  [x,z]=out(x,z);const left=Math.hypot(x-x0,z-z0),near=(cx,cz,x,z)=>{const dx=x-x0,dz=z-z0,k=clamp(((cx-x0)*dx+(cz-z0)*dz)/(dx*dx+dz*dz||1),0,1);return Math.hypot(x0+dx*k-cx,z0+dz*k-cz)};
+  if(!d.fly){let far=9;const gx=x,gz=z;for(const [cx,cz,m] of tall){const e=Math.hypot(cx-x0,cz-z0);if(e<far&&near(cx,cz,gx,gz)<m-.03){far=e;const a=Math.atan2(z0-cz,x0-cx),b=a+clamp(wrap(Math.atan2(gz-cz,gx-cx)-a),-.5,.5);x=cx+Math.cos(b)*m;z=cz+Math.sin(b)*m}}}
+  let up=.05;for(const [cx,cz,cr,h] of tallOf(t))if((h<1||d.fly)&&near(cx,cz,x,z)<t.r+cr-.03)up=Math.max(up,h);t.up=up;
+  const L=Math.hypot(x-x0,z-z0),m=Math.min(1-Math.exp(-dt*15),dt*(t.p.y<up-.2?4:14)/(L||1));x=lerp(x0,x,m);z=lerp(z0,z,m);if(!d.fly)[x,z]=out(x,z,L*m*.4);t.p.x=x;t.p.z=z;t.put();
+  d.stuck=left>.2&&Math.hypot(x-x0,z-z0)<dt*.4?d.stuck+dt:0;if(d.stuck>.2)d.fly=true;else if(left<.05)d.fly=false;return left*(1-m)}      // hemmed in: go over the top
+/* the free place nearest to the pointer */
+const freeSpot=d=>{const [x,z]=d.want,side=(x,z)=>Math.abs(V(x,.3,z).project(cam).x),edge=Math.max(.92,side(x,z)+.02);let best=d.from,gap=9;for(let i=0;i<61;i++){const a=i*Math.PI/6,e=i?Math.ceil(i/12)*.5:0,q=shove(...inArea(x+Math.cos(a)*e,z+Math.sin(a)*e),d.t.r,d.t),g=Math.hypot(q[0]-x,q[1]-z)+(side(q[0],q[1])>edge?3:0);if(q[2]&&g<gap-.01){gap=g;best=q.slice(0,2);if(g<.01)break}}return best};
+const land=(d,to)=>run(async()=>{const t=d.t;let n=0;d.want=to;S.pos[t.k+(t.i??'')]=to;
+  const q=stand.position,x=q.x,z=q.z,e=t===tPot?Math.hypot(to[0]-x,to[1]-z):0,goal={x:to[0],z:to[1]};let h=0,sw=null;      // the stand will follow: over the cups at height h, round the kettle
+  if(e>.02)for(const [cx,cz,cr,tall] of tallOf(t)){const c={x:cx,z:cz};if(tall>1){sw=detour({x,z},goal,c,1.45);if(sw)h=Math.max(h,.6)}else h=Math.max(h,hopOver({x,z},goal,c,tall+.05,cr+.7))}
+  await until(dt=>{n+=dt;const left=carryOn(d,dt);if(e>.02)t.up=Math.max(t.up,h+.2);return left<.01||n>2.5});[t.p.x,t.p.z]=to;t.up=0;
+  if(t===tPot){if(e>.02){t.up=h+.2;await tween(clamp(e*.3,.25+h*.35,.65),k=>{const u=ease(k),w=sw?Math.sin(Math.PI*u):0;q.set(lerp(x,to[0],u)+(w&&sw[0]*w),h*ease(clamp(k/.25,0,1)),lerp(z,to[1],u)+(w&&sw[1]*w));t.put()});
+      await tween(.12+h*.25,k=>{k=1-ease(k);q.y=h*k;t.p.y=t.up=(h+.2)*k;t.put()})}t.up=0;await until(()=>t.p.y===0);loose=false}      // it slides in under the raised pot and both go down together
+  t.put();if(t===tDish&&S.bag.k==='dish'){const a=onDish().a;if(a!==S.bag.a){S.bag={k:'dish',a};await bagTo(.45,homePose,.12)}}})();
+function drop(){const d=drag;if(!d)return;const t=d.t;let to;aim(d.x,d.y);                              // decided by where the pointer is now, not by where the object has got to
+  if(t===tBag){bagZone(d);const h=onPlane(.38)||d.p;to=d.zone==='pot'?{k:'pot'}:d.zone==='cup'?inCup(d.cup):d.plate?onDish():bagSpot(...inArea(h.x,h.z))}else{follow(d);to=freeSpot(d)}
+  drag=null;hint='';busy=false;if(t===tBag)run(()=>sendBag(to))();else land(d,to)}
+function undo(d){drag=null;hint='';busy=false;if(d.t===tBag)run(()=>sendBag(S.bag))();else land(d,d.from)}
+/* the vessel in hand is over something it can fill: carry on as a pour */
+function handOver(d,go){const t=d.t;drag=null;busy=false;t.up=t.p.y;back=d.from;hint=d.t.k==='ket'?'Pouring. Let go to stop.':'';hold=d.t.k==='ket'&&d.down&&{id:d.id};go().then(()=>goBack(t))}
+/* the cup or dish whose picture is under the pointer, else the cup whose rim is near it */
+const seenAt=()=>{const h=ray.intersectObjects(grips.filter(g=>g.userData.t.k==='cup'||g.userData.t===tDish),false)[0];return h?h.object.userData.t:null};
+const onPot=()=>ray.intersectObjects(grips.filter(g=>g.userData.t===tPot).slice(0,2),false).length>0;      // its belly or neck, not the spout or the handle
+const nearCup=(rad)=>{const s=seenAt();if(s)return s.k==='cup'?s.i:-1;const h=onPlane(.36);if(!h)return-1;let b=-1,m=rad;cups.forEach((c,i)=>{const d=Math.hypot(h.x-c.x,h.z-c.z);if(d<m){m=d;b=i}});return b};
+function dragThing(d,dt){const t=d.t,x0=t.p.x,z0=t.p.z;follow(d);let over=false;const far=Math.hypot(d.x-d.x0,d.y-d.y0)>Math.min(40,innerWidth/14);d.age=(d.age||0)+dt;      // far: clearly away from where it was picked up
+  if(t.k==='ket'){const u=upright(POT0.x,POT0.z),sx=d.want[0]+Math.cos(KYAW0)*1.14,sz=d.want[1]-Math.sin(KYAW0)*1.14;const s=seenAt();over=(u.d<.55&&u.y>.12&&u.y<1.7&&!(s&&s.k==='cup'&&(upright(s.p.x,s.p.z).far<u.far||!onPot())))||Math.hypot(sx-POT0.x,sz-POT0.z)<.32;
+    if(over&&d.age<.2)d.o0=true;if(d.o0&&!far)over=false;
+    if(over){const x=x0-POT0.x,z=z0-POT0.z,e=Math.hypot(x,z)||1;d.want=[POT0.x+x/e*1.97,POT0.z+z/e*1.97]}}                      // stay on the side it came from
+  carryOn(d,dt);const sp=Math.hypot(t.p.x-x0,t.p.z-z0)/Math.max(dt,.001);
+  if(t.k==='cup')cups[t.i].rip=Math.max(cups[t.i].rip,Math.min(.55,sp*.2));if(t.k==='pot')stir=Math.max(stir,Math.min(.4,sp*.16));
+  if(t.k!=='pot'&&t.k!=='ket')return;
+  let go=null,full=false;const yaw=t.k==='pot'?YAW0:KYAW0,L=1.14,sx=d.want[0]+Math.cos(yaw)*L,sz=d.want[1]-Math.sin(yaw)*L;let c=nearCup(.42);if(far&&seenAt()?.k!=='cup'){const tip=carry[t.k].tip;let m=.25;ray.setFromCamera(tip.clone().project(cam),cam);cups.forEach((q,i)=>{const u=upright(q.x,q.z);if(u.d<m&&u.y>.35&&u.y<Math.min(tip.y+.1,d.c1===i?1.15:.95)){m=u.d;c=i}})}d.c1=c;if(c<0)c=cups.findIndex(q=>Math.hypot(sx-q.x,sz-q.z)<.3);      // pointer on a cup, else the spout seen over one
+  if(c>=0&&d.age<.2)d.c0=c;if(c===d.c0&&!far)c=-1;      // it was already behind the pointer when the vessel was picked up
+  if(over){if(S.vol<VMAX-.01)go=()=>addWater(.015);else{hint='The pot is full. Pour a cup to make room.';full=true}}
+  if(!go&&c>=0){if(S.cups[c]>CUPV-.012)hint='That cup is full. Tap it to drink it.';else if(t.k==='ket')go=()=>fillCup(c);else if(S.vol<.04)hint='Not enough in the pot. Add water first.';else go=()=>pour(c)}
+  else if(!go&&!full)hint=HINT[t.k];
+  if(!go||!(Math.hypot(d.x-d.ax,d.y-d.ay)<14)){d.ax=d.x;d.ay=d.y;d.dwell=0}else d.dwell+=dt;      // only when held still, not when passing by
+  if(go)t.up=Math.max(t.up,.14);if(d.dwell>.3)handOver(d,go)}
+/* what the bag in hand is over. With a finger the bag hangs a little above it, so a cup or the dish under the finger counts first. */
+function bagZone(d){aim(d.x,d.fy??d.y);const p=d.p,c0=nearCup(.42),off=Math.hypot(p.x-POT0.x-AZ.x*.03,p.z-POT0.z-AZ.z*.03),inside=off<.36&&p.y<1.14;d.plate=seenAt()===tDish;const clear=c0>=0&&(upright(cups[c0].x,cups[c0].z).far<upright(POT0.x,POT0.z).far||!onPot());aim(d.x,d.y);      // clear: that cup is not seen through the pot
+  const u=upright(POT0.x,POT0.z),onCup=c0>=0&&(u.d>.35?clear||d.fy!==undefined&&d.fy!==d.y:clear&&!inside),potHit=!onCup&&u.d<(d.zone==='pot'?.82:.6)&&u.y>-.05&&u.y<2.2;let c=c0;
+  if(potHit&&c>=0&&!inside&&upright(cups[c].x,cups[c].z).far>u.far)c=-1;                                       // a cup seen through the pot
+  d.zone=potHit&&(inside||c<0)?'pot':c>=0?'cup':'table';d.cup=c;return{off,inside,u}}
+function dragBag(d,dt){const p=d.p,ax=POT0.x+AZ.x*.03,az=POT0.z+AZ.z*.03,RIM=1.32,open=lidK>.92,{off,inside,u}=bagZone(d),c=d.cup;let x=p.x,y=p.y,z=p.z,lid=0;
+  if(d.zone==='pot'){lid=1;const dip=clamp(u.y-d.gy,.15,1.7);
+    if(inside){x=ax;z=az;y=open?dip:Math.min(dip,p.y)}
+    else if(p.y<1.12&&off>=.36){y=RIM+.1;const q=Math.max(1,off);x=ax+(p.x-ax)/(off||1)*q;z=az+(p.z-az)/(off||1)*q}      // climb beside the pot first
+    else{x=ax;z=az;y=off<.1&&open?dip:RIM}}
+  else if(inside){lid=1;x=ax;z=az;y=open?RIM:p.y}
+  else{if(off<.5&&p.y<1.5)lid=1;const h=d.zone==='cup'?cups[c]:d.plate?DISH:onPlane(.38);if(h)[x,z]=inArea(h.x,h.z);y=d.zone==='cup'?.68:things.some(t=>t!==tKet&&t!==tPot&&Math.hypot(p.x-t.p.x,p.z-t.p.z)<t.r+.3)?.55:.2;
+    if(p.y>.85&&off<1)y=1.28;
+    for(const [q,m] of [[KET0,.95],[POT0,.98]]){const e=Math.hypot(x-q.x,z-q.z);if(e<m&&(q!==POT0||p.y<1.1)){x=q.x+(x-q.x)/(e||1)*m;z=q.z+(z-q.z)/(e||1)*m}}}
+  if(!lidK&&lid)lidSpot();lidK=clamp(lidK+clamp(lid-lidK,-dt*1.5,dt*1.5),0,1);
+  const f=1-Math.exp(-dt*12),b=p.clone();p.lerp(V(x,y,z),f);
+  if(!(p.y<1.12&&Math.hypot(p.x-ax,p.z-az)<.36))for(const [q,m,top] of [[KET0,.9,.95],[POT0,.92,1.1],[V(POT0.x-.76,0,POT0.z-.24),.6,1.1],[V(POT0.x+.78,0,POT0.z+.24),.62,1.1]]){const e=Math.hypot(p.x-q.x,p.z-q.z);if(e<m&&p.y<top){p.x=q.x+(p.x-q.x)/(e||1)*m;p.z=q.z+(p.z-q.z)/(e||1)*m}}
+  d.v.lerp(p.clone().sub(b).divideScalar(Math.max(dt,.001)),1-Math.exp(-dt*9));const cl=v=>clamp(v*.11,-.45,.45);if(!still)d.lean.copy(Q(cl(d.v.z),0,-cl(d.v.x)));
+  d.hand+=((off<.5?1.85:0)-d.hand)*Math.min(1,dt*9);if(!(d.began&&lidK<.6))bagMix=Math.min(1,bagMix+dt/.25);
+  if(p.y<level-.05&&Math.hypot(p.x-ax,p.z-az)<.36)stir=Math.max(stir,Math.min(.5,Math.abs(d.v.y)*.5))}
+function dragStep(dt){stir=Math.max(0,stir-dt*.8);for(const t of things)if(t.p.y!==t.up){t.p.y+=(t.up-t.p.y)*Math.min(1,dt*13);if(Math.abs(t.p.y-t.up)<.0008)t.p.y=t.up;t.put()}
+  if(wait&&!busy){const d=wait,q=d.t.p||bag.position;wait=null;if(d.down){d.at=V(q.x,q.y+.35,q.z);lift(d)}}      // grabbed while something else was still moving
+  if(drag){aim(drag.x,drag.y);(drag.t===tBag?dragBag:dragThing)(drag,dt)}}
+{const el=R.domElement;let g=null,tk=0;                                    // g: the pointer that is down on an object
+ const free=()=>{g=null;orbit.enableRotate=orbit.enableZoom=true;el.style.cursor=''};
+ el.addEventListener('pointerdown',e=>{
+   if(g){if(e.pointerId!==g.id&&(!g.moved||performance.now()-g.t0<250)){const q=g;q.down=false;free();if(drag===q)undo(q)}return}      // a second finger: this is a pinch, not a grab
+   if(!e.isPrimary||e.button>0)return;const h=pick(e.clientX,e.clientY,e.pointerType==='touch');if(!h)return;
+   g={id:e.pointerId,x0:e.clientX,y0:e.clientY,touch:e.pointerType==='touch',t:h.t,at:h.at,late:busy,moved:false,down:true};orbit.enableRotate=false},true);
+ el.addEventListener('pointermove',e=>{
+   if(g&&e.pointerId===g.id){if(!g.moved&&Math.hypot(e.clientX-g.x0,e.clientY-g.y0)>(g.touch?9:5)){g.moved=true;g.t0=performance.now();orbit.enableZoom=false;el.style.cursor='grabbing';g.x=g.x0;g.y=g.y0;if(busy||g.late)wait=g;else lift(g)}
+     if(g.moved){g.x=e.clientX;g.fy=e.clientY;g.y=e.clientY-(g.touch&&g.t===tBag?34:0)}return}                               // keep the bag visible above the fingertip
+   if(e.buttons||e.pointerType==='touch'||performance.now()-tk<80)return;tk=performance.now();el.style.cursor=pick(e.clientX,e.clientY)?'grab':''});
+ const up=e=>{if(!g||e.pointerId!==g.id)return;const q=g;q.down=false;free();if(q.moved){if(drag===q)drop();else hint=''}else if(e.type==='pointerup')tap(q.t)};
+ el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+ addEventListener('blur',()=>{if(g){const q=g;q.down=false;free();if(drag===q)drop();else hint=''}})}
+
+/* ---------- frame ---------- */
+const sigTo=new T.Vector3();let level=0;
+Object.assign(S,saved.S||{});$('t-'+S.tea).checked=true;
+if(S.inPot)S.bag={k:'pot'};else if(!S.bag||S.bag.k==='pot'||(S.bag.k==='cup'&&!cups[S.bag.i]))S.bag={k:'dish',a:0};
+S.pos=S.pos||{};for(const t of things){const p=S.pos[t.k+(t.i??'')];if(p&&isFinite(p[0])&&isFinite(p[1])){[t.p.x,t.p.z]=inArea(p[0],p[1]);t.put()}}
+sigTo.set(...TEAS[S.tea].sigma);waterU.uSig.value.copy(sigTo);
+self.claude?.hot?.snapshot?.(()=>({S}));
+let gone=false;const dead=()=>say('Your browser stopped the 3D picture. Reload the page to bring it back.');
+R.domElement.addEventListener('webglcontextlost',()=>{gone=true;R.domElement.style.visibility='hidden';say('The graphics stopped for a moment. Restarting…');setTimeout(dead,5000)});
+R.domElement.addEventListener('webglcontextrestored',()=>{if(performance.now()<3e4&&performance.getEntriesByType('navigation')[0]?.type==='reload')return dead();try{sessionStorage.setItem('tea',JSON.stringify(S))}catch{}location.reload()});
+tintLeaves();drawTag();self.fontCss.then(()=>document.fonts.load('46px Marcellus')).then(drawTag).catch(()=>0);
+const rt=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:4}),fx=new EffectComposer(R,rt),bloom=new UnrealBloomPass(new T.Vector2(4,4),.1,.5,1.6);
+rt.samples=0;                                                     // the scene is drawn into the composer's other, multisampled target
+fx.addPass(new RenderPass(scene,cam));
+/* last gate before the glow: one invalid pixel here would be blurred into a black square */
+fx.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`varying vec2 u;uniform sampler2D tDiffuse;bool bad(vec4 c){return any(isnan(c))||any(isinf(c));}
+  void main(){vec4 c=texture2D(tDiffuse,u);if(bad(c)){vec2 d=2./vec2(textureSize(tDiffuse,0));vec4 s=vec4(0.);float n=0.;
+   for(int i=0;i<4;i++){vec4 q=texture2D(tDiffuse,u+d*(i==0?vec2(1,0):i==1?vec2(-1,0):i==2?vec2(0,1):vec2(0,-1)));if(!bad(q)){s+=q;n+=1.;}}c=n>0.?s/n:vec4(.5,.46,.4,1.);}
+   gl_FragColor=vec4(clamp(c.rgb,0.,6.),1.);}`}));
+fx.addPass(bloom);fx.addPass(new OutputPass());
+const cap=()=>Math.sqrt(3.7e6/Math.max(1,innerWidth*innerHeight));      // about 3.7 megapixels, whatever the screen
+let dpr=Math.min(devicePixelRatio,2);
+const size=()=>{const w=innerWidth,h=innerHeight,a=w/h,px=Math.min(dpr,cap());R.setPixelRatio(px);R.setSize(w,h,false);fx.setPixelRatio(px);fx.setSize(w,h);cam.aspect=a;cam.fov=clamp(22*Math.pow(1.5/Math.min(1.5,a),.95),22,54);
+  cam.setViewOffset(w,h,0,h*(a<1?.05:h<560?(w>690||w>609&&h<481?.03:.1):-.005),w,h);cam.updateProjectionMatrix()};
+orbit.target.set(.05,.36,.5);cam.position.set(1.0,3.3,9.3);size();addEventListener('resize',size);orbit.update();
+const M=new T.Matrix4(),zero=new T.Matrix4().makeScale(0,0,0),tmp=V(0,0,0),stain=new T.Color();
+function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragStep(dt);
+  const p=carry.pot,k=carry.ket;pose(pot,p,POT0,YAW0,TIP,TDIR,1.1);pose(ket,k,KET0,KYAW0,KTIP,KDIR,1.5);
+  potU.uInv.value.copy(pot.matrixWorld).invert();level=levelFor(S.vol);
+  waterU.uLevel.value=level;const wet=S.vol>.002;waterBody.visible=waterSp.visible=waterTop.visible=wet;waterTop.position.set(pot.position.x+.15,level,pot.position.z);
+  /* lid */
+  {const on=pot.localToWorld(LIDON.clone()),off=LIDOFF;lid.position.lerpVectors(on,off,ease(clamp(lidK*1.3-.3,0,1))).y+=Math.sin(Math.PI*Math.pow(lidK,.6))*.75;lid.quaternion.copy(pot.quaternion).slerp(new T.Quaternion(),lidK)}
+  /* brewing */
+  placeBag();const under=S.vol>.05&&inPotNow()&&level>bag.position.y+.03,cupI=drag?.t!==tBag&&S.bag.k==='cup'&&bagMix>=1&&S.cups[S.bag.i]>.008?S.bag.i:-1,soak=under||cupI>=0;S.wet=clamp(S.wet+(soak?dt*.35:0),0,1);
+  if(cupI>=0)S.cupS[cupI]+=(1-S.cupS[cupI])*dt*.11;
+  if(under){S.steeped+=dt;S.strength+=(1-S.strength)*dt*.05*Math.min(2.2,.45/S.vol)*(1+stir*5)}
+  const pl=waterU.uPl;pl.value+=((under?.75*Math.pow(1-S.strength,.8):0)-pl.value)*Math.min(1,dt*.9);
+  float+=((soak?S.wet:0)-float)*Math.min(1,dt*1.1);setWet(S.wet,now);bagM.color.set('#fffaf0').lerp(stain.setRGB(...TEAS[S.tea].sigma.map(v=>Math.exp(-v*.15))),S.wet*.65);
+  waterU.uS.value=S.strength;waterU.uSig.value.lerp(sigTo,Math.min(1,dt*2));waterU.uBag.value.copy(pot.worldToLocal(bag.position.clone()));
+  /* streams */
+  const sg=waterU.uSig.value,fromPot=stream.src==='pot';
+  if(fromPot){const s=S.strength;stream.u.uTint.value.setRGB(...sg.toArray().map(v=>Math.exp(-v*s*.42)))}
+  const yEnd=target>=0?.031+cupAt(S.cups[target])[1]:fromPot?.1:Math.max(level,.11);
+  if(fromPot?p.tip:k.tip)drawStream(stream,dt,fromPot?p.tip:k.tip,fromPot?p.dir:k.dir,fromPot?1.1:1.5,yEnd,fromPot?.026:.029);
+  const hitting=!fromPot&&target<0&&stream.land,ag=p.k>.02&&p.k<1?.12:p.tilt>0?.05:stir*.5;waterU.uHit.value.set(stream.end.x,stream.end.z,lerp(waterU.uHit.value.z,hitting?.42:stir*.3,Math.min(1,dt*(hitting?8:2))),0);
+  waterU.uAg.value+=((hitting?.35:ag)-waterU.uAg.value)*Math.min(1,dt*3);
+  /* bubbles */
+  bs.forEach((b,i)=>{if(b.life>0){b.p.y+=dt*(.18+b.r*16);b.p.x+=Math.sin(now*9+b.ph)*dt*.05;if(b.p.y>level-b.r*.4)b.life-=dt*3;b.p.y=Math.min(b.p.y,level-b.r*.2);M.makeScale(b.r,b.r,b.r).setPosition(b.p)}else M.copy(zero);bub.setMatrixAt(i,M)});
+  cl.forEach((b,i)=>{tmp.copy(b.p);pot.localToWorld(tmp);const v=ss(level-tmp.y,.004,.03)*b.r;M.makeScale(v,v,v).setPosition(tmp);bub.setMatrixAt(NB+i,M)});bub.instanceMatrix.needsUpdate=true;
+  /* cups */
+  cups.forEach((c,i)=>{const v=S.cups[i];c.tea.visible=v>.0008;if(c.tea.visible){const [r,y]=cupAt(v);c.tea.scale.set(r-.0015,1,r-.0015);c.tea.position.y=y;c.u.uH.value=y-.05;c.u.uS.value=S.cupS[i]}c.rip=Math.max(0,c.rip-dt*.9);c.u.uRp.value=c.rip});
+  /* light on the table */
+  tableU.uPot.value.copy(pot.position);tableU.uFill.value=clamp(S.vol/.35,0,1);{const s=S.strength*.8+pl.value*.15;tableU.uTint.value.setRGB(...sg.toArray().map(v=>Math.exp(-v*s*.75)))}
+  blob(7,pot.position.x,pot.position.z,.62,.25/(1+pot.position.y*6));blob(8,ket.position.x,ket.position.z,.66,.7/(1+ket.position.y*7));blob(9,lid.position.x,lid.position.z,.4,.35*lidK/(1+Math.max(0,lid.position.y-.1)*8));
+  /* steam */
+  const hot=S.vol>.05?1:0,put=(i,x,y,z,w,h,a)=>{const s=steams[i];s.u.uA.value+=((still?0:a)-s.u.uA.value)*Math.min(1,dt*1.5);s.m.visible=s.u.uA.value>.004;s.m.position.set(x,y,z);s.m.scale.set(w,h,1);s.m.rotation.y=Math.atan2(cam.position.x-x,cam.position.z-z)};
+  cups.forEach((c,i)=>put(i,c.x+c.c.position.x,c.g.position.y+c.c.position.y+.33,c.z+c.c.position.z,.5,.85,S.cups[i]>.03?.34:0));
+  put(4,p.tip.x,p.tip.y-.02,p.tip.z,.32,.8,hot*(p.tilt<.1?.42:.1));put(5,pot.position.x,pot.position.y+.9,pot.position.z,.72,1.2,hot*lidK*.5);put(6,k.tip.x,k.tip.y,k.tip.z,.3,.7,.28);
+}
+let last=performance.now(),acc=0,n=0,su=0;
+const frame=t=>{if(gone)return;const dt=Math.min(.05,(t-last)/1000);if(document.visibilityState==='visible'){acc+=Math.min(200,t-last);if(++n===50){const ms=acc/n;if(ms>40&&dpr>1){dpr=Math.max(1,dpr*.75);size()}acc=n=0}}last=t;
+  step(dt);if((su+=dt)>.2){su=0;status()}orbit.update();fx.render()};
+step(.001);status();ui();$('bar').hidden=false;$('tip').hidden=false;
+self.tea={S,step,things,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();fx.render()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VTOT},frames:0};
+R.setAnimationLoop(t=>{frame(t);self.tea.frames++});
+}catch(e){console.error(e);say('This scene needs WebGL 2, which did not start here. Try a recent browser with graphics acceleration on.')}
+};
+let kept={};try{const k=sessionStorage.getItem('tea');if(k){kept={S:JSON.parse(k)};sessionStorage.removeItem('tea')}}catch{}
+const hot=self.claude?.hot;hot?.ready?hot.ready(d=>start(d?.S?d:kept)):start(hot?.data?.S?hot.data:kept);
+</script>
+</body>
+</html>
