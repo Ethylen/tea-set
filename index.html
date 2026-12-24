@@ -532,7 +532,7 @@ const addWater=run(async(least=.17)=>{
 const fillCup=run(async i=>{const c=carry.ket,q=cups[i];c.drop=.6;c.aim=V(q.x,1,q.z);c.yaw=approach(q.x,q.z,origin(KET0),KYAW0,1.3,[[POT0.x,POT0.z,1.4],[POT0.x+1,POT0.z+.31,.75]]);target=i;
   c.side=detour(KET0,stands(q,c.yaw,1.3),POT0);await tween(1.5,k=>c.k=k);goBack(tKet);await tween(.5,k=>c.tilt=.42*ease(k));let given=0;
   stream.on=true;stream.src='ket';stream.u.uTint.value.setRGB(.92,.97,1);
-  await until(dt=>{if(stream.land){const d=Math.max(0,Math.min(.045*dt,CUPV-S.cups[i]));S.cupS[i]*=S.cups[i]/(S.cups[i]+d||1);S.cups[i]+=d;given+=d;q.rip=1}return S.cups[i]>=CUPV-.0005||(given>.008&&!hold)});
+  await until(dt=>{if(stream.land){const d=Math.max(0,Math.min(.045*dt,CUPV-S.cups[i]));S.cupS[i]*=S.cups[i]/(S.cups[i]+d||1);S.cups[i]+=d;given+=d;q.rip=1}return S.cups[i]>=CUPV-.0005});
   stream.on=false;hint='';await tween(.45,k=>c.tilt=.42*(1-ease(k)));target=-1;c.side=detour(KET0,stands(q,c.yaw,1.3),POT0);await tween(1.5,k=>c.k=1-k)});
 const overPot=()=>poseHeld(V(POT0.x+AZ.x*.03,1.42,POT0.z+AZ.z*.03));
 async function sendBag(to){const was=inPotNow(),into=to.k==='pot',legs=[],home=()=>poseFor(to);
@@ -605,7 +605,7 @@ function pick(x,y,fat){const look=(x,y)=>{aim(x,y);const h=ray.intersectObjects(
     if(t.k==='cup'&&S.bag.k==='cup'&&S.bag.i===t.i&&ray.ray.distanceToPoint(V(0,BH*.8,0).applyQuaternion(bag.quaternion).add(bag.position))<.17)a=h.find(q=>q.object.userData.t===tBag)||a;
     return{t:a.object.userData.t,at:a.point}};
   let q=look(x,y);if(!q&&fat)for(let i=0;i<8&&!q;i++)q=look(x+Math.cos(i*.785)*15,y+Math.sin(i*.785)*15);return q}
-const HINT={bag:'Dip the bag in the pot or in a cup, or set it down on the table.',pot:'Hold the teapot over a cup to pour.',ket:'Hold the kettle over the teapot or a cup to pour.',cup:'Set the cup down where you like.',dish:'Set the dish down where you like.',bowl:'Set the bowl down where you like.'};
+const HINT={bag:'Dip the bag in the pot or in a cup, or set it down on the table.',pot:'Drop the teapot on a cup to pour.',ket:'Drop the kettle on the teapot or a cup to pour.',cup:'Set the cup down where you like.',dish:'Set the dish down where you like.',bowl:'Set the bowl down where you like.'};
 function lift(d){ /* the finger has moved: the object leaves the table */
   busy=true;note='';drag=d;hint=HINT[d.t.k];$('tip').hidden=true;ui();const t=d.t;
   if(t===tBag){d.p=bag.position.clone();d.v=V(0,0,0);d.lean=new T.Quaternion();d.hand=0;d.began=inPotNow();d.gy=clamp(d.at.y-d.p.y,.05,.4);const from=bagNow;bagA=()=>from;bagB=()=>poseHeld(d.p,d.lean,d.hand);bagMix=0;bagUp=0}
@@ -632,28 +632,31 @@ const land=(d,to)=>run(async()=>{const t=d.t;let n=0;d.want=to;S.pos[t.k+(t.i??'
   if(t===tPot){if(e>.02){t.up=h+.2;await tween(clamp(e*.3,.25+h*.35,.65),k=>{const u=ease(k),w=sw?Math.sin(Math.PI*u):0;q.set(lerp(x,to[0],u)+(w&&sw[0]*w),h*ease(clamp(k/.25,0,1)),lerp(z,to[1],u)+(w&&sw[1]*w));t.put()});
       await tween(.12+h*.25,k=>{k=1-ease(k);q.y=h*k;t.p.y=t.up=(h+.2)*k;t.put()})}t.up=0;await until(()=>t.p.y===0);loose=false}      // it slides in under the raised pot and both go down together
   t.put();if(t===tDish&&S.bag.k==='dish'){const a=onDish().a;if(a!==S.bag.a){S.bag={k:'dish',a};await bagTo(.45,homePose,.12)}}})();
-function drop(){const d=drag;if(!d)return;const t=d.t;let to;aim(d.x,d.y);                              // decided by where the pointer is now, not by where the object has got to
-  if(t===tBag){bagZone(d);const h=onPlane(.38)||d.p;to=d.zone==='pot'?{k:'pot'}:d.zone==='cup'?inCup(d.cup):d.plate?onDish():bagSpot(...inArea(h.x,h.z))}else{follow(d);to=freeSpot(d)}
-  drag=null;hint='';busy=false;if(t===tBag)run(()=>sendBag(to))();else land(d,to)}
+function drop(let_go){const d=drag;if(!d)return;const t=d.t;let to,msg='';aim(d.x,d.y);                              // decided by where the pointer is now, not by where the object has got to
+  if(t===tBag){bagZone(d);const h=onPlane(.38)||d.p;to=d.zone==='pot'?{k:'pot'}:d.zone==='cup'?inCup(d.cup):d.plate?onDish():bagSpot(...inArea(h.x,h.z))}else{if(let_go&&(t.k==='pot'||t.k==='ket')){const a=aimPour(d);if(a.go)return handOver(d,a.go);msg=a.msg;aim(d.x,d.y)}follow(d);to=freeSpot(d)}
+  drag=null;hint='';busy=false;if(t===tBag)run(()=>sendBag(to))();else{land(d,to);note=msg}}
 function undo(d){drag=null;hint='';busy=false;if(d.t===tBag)run(()=>sendBag(S.bag))();else land(d,d.from)}
 /* the vessel in hand is over something it can fill: carry on as a pour */
-function handOver(d,go){const t=d.t;drag=null;busy=false;t.up=t.p.y;back=d.from;hint=d.t.k==='ket'?'Pouring. Let go to stop.':'';hold=d.t.k==='ket'&&d.down&&{id:d.id};go().then(()=>goBack(t))}
+function handOver(d,go){const t=d.t;drag=null;busy=false;t.up=t.p.y;back=d.from;hint=d.t.k==='ket'&&d.down?'Pouring.':'';hold=d.t.k==='ket'&&d.down&&{id:d.id};go().then(()=>goBack(t))}
 /* the cup or dish whose picture is under the pointer, else the cup whose rim is near it */
 const seenAt=()=>{const h=ray.intersectObjects(grips.filter(g=>g.userData.t.k==='cup'||g.userData.t===tDish),false)[0];return h?h.object.userData.t:null};
 const onPot=()=>ray.intersectObjects(grips.filter(g=>g.userData.t===tPot).slice(0,2),false).length>0;      // its belly or neck, not the spout or the handle
 const nearCup=(rad)=>{const s=seenAt();if(s)return s.k==='cup'?s.i:-1;const h=onPlane(.36);if(!h)return-1;let b=-1,m=rad;cups.forEach((c,i)=>{const d=Math.hypot(h.x-c.x,h.z-c.z);if(d<m){m=d;b=i}});return b};
-function dragThing(d,dt){const t=d.t,x0=t.p.x,z0=t.p.z;follow(d);let over=false;const far=Math.hypot(d.x-d.x0,d.y-d.y0)>Math.min(40,innerWidth/14);d.age=(d.age||0)+dt;      // far: clearly away from where it was picked up
+/* follows the pointer and says what the teapot or kettle in hand would pour into: go starts it, msg is what to tell */
+function aimPour(d){const t=d.t;follow(d);let over=false;const far=Math.hypot(d.x-d.x0,d.y-d.y0)>Math.min(40,innerWidth/14),x0=t.p.x,z0=t.p.z;      // far: clearly away from where it was picked up
   if(t.k==='ket'){const u=upright(POT0.x,POT0.z),sx=d.want[0]+Math.cos(KYAW0)*1.14,sz=d.want[1]-Math.sin(KYAW0)*1.14;const s=seenAt();over=(u.d<.55&&u.y>.12&&u.y<1.7&&!(s&&s.k==='cup'&&(upright(s.p.x,s.p.z).far<u.far||!onPot())))||Math.hypot(sx-POT0.x,sz-POT0.z)<.32;
     if(over&&d.age<.2)d.o0=true;if(d.o0&&!far)over=false;
     if(over){const x=x0-POT0.x,z=z0-POT0.z,e=Math.hypot(x,z)||1;d.want=[POT0.x+x/e*1.97,POT0.z+z/e*1.97]}}                      // stay on the side it came from
+  let go=null,msg='';const yaw=t.k==='pot'?YAW0:KYAW0,L=1.14,sx=d.want[0]+Math.cos(yaw)*L,sz=d.want[1]-Math.sin(yaw)*L;let c=nearCup(.42);if(far&&seenAt()?.k!=='cup'){const tip=carry[t.k].tip;let m=.25;ray.setFromCamera(tip.clone().project(cam),cam);cups.forEach((q,i)=>{const u=upright(q.x,q.z);if(u.d<m&&u.y>.35&&u.y<Math.min(tip.y+.1,d.c1===i?1.15:.95)){m=u.d;c=i}})}d.c1=c;if(c<0)c=cups.findIndex(q=>Math.hypot(sx-q.x,sz-q.z)<.3);      // pointer on a cup, else the spout seen over one
+  if(c>=0&&d.age<.2)d.c0=c;if(c===d.c0&&!far)c=-1;      // it was already behind the pointer when the vessel was picked up
+  if(over){if(S.vol<VMAX-.01){go=()=>addWater();msg='Let go to add water to the pot. Keep holding to add more.'}else msg='The pot is full. Pour a cup to make room.'}
+  if(!go&&c>=0){if(S.cups[c]>CUPV-.012)msg='That cup is full. Tap it to drink it.';else if(t.k==='pot'&&S.vol<.04)msg='Not enough in the pot. Add water first.';else{go=t.k==='ket'?()=>fillCup(c):()=>pour(c);msg='Let go to fill the cup.'}}
+  return{go,msg}}
+function dragThing(d,dt){const t=d.t,x0=t.p.x,z0=t.p.z,vessel=t.k==='pot'||t.k==='ket';d.age=(d.age||0)+dt;
+  const{go,msg}=vessel?aimPour(d):(follow(d),{});
   carryOn(d,dt);const sp=Math.hypot(t.p.x-x0,t.p.z-z0)/Math.max(dt,.001);
   if(t.k==='cup')cups[t.i].rip=Math.max(cups[t.i].rip,Math.min(.55,sp*.2));if(t.k==='pot')stir=Math.max(stir,Math.min(.4,sp*.16));
-  if(t.k!=='pot'&&t.k!=='ket')return;
-  let go=null,full=false;const yaw=t.k==='pot'?YAW0:KYAW0,L=1.14,sx=d.want[0]+Math.cos(yaw)*L,sz=d.want[1]-Math.sin(yaw)*L;let c=nearCup(.42);if(far&&seenAt()?.k!=='cup'){const tip=carry[t.k].tip;let m=.25;ray.setFromCamera(tip.clone().project(cam),cam);cups.forEach((q,i)=>{const u=upright(q.x,q.z);if(u.d<m&&u.y>.35&&u.y<Math.min(tip.y+.1,d.c1===i?1.15:.95)){m=u.d;c=i}})}d.c1=c;if(c<0)c=cups.findIndex(q=>Math.hypot(sx-q.x,sz-q.z)<.3);      // pointer on a cup, else the spout seen over one
-  if(c>=0&&d.age<.2)d.c0=c;if(c===d.c0&&!far)c=-1;      // it was already behind the pointer when the vessel was picked up
-  if(over){if(S.vol<VMAX-.01)go=()=>addWater(.015);else{hint='The pot is full. Pour a cup to make room.';full=true}}
-  if(!go&&c>=0){if(S.cups[c]>CUPV-.012)hint='That cup is full. Tap it to drink it.';else if(t.k==='ket')go=()=>fillCup(c);else if(S.vol<.04)hint='Not enough in the pot. Add water first.';else go=()=>pour(c)}
-  else if(!go&&!full)hint=HINT[t.k];
+  if(!vessel)return;hint=msg||HINT[t.k];
   if(!go||!(Math.hypot(d.x-d.ax,d.y-d.ay)<14)){d.ax=d.x;d.ay=d.y;d.dwell=0}else d.dwell+=dt;      // only when held still, not when passing by
   if(go)t.up=Math.max(t.up,.14);if(d.dwell>.3)handOver(d,go)}
 /* what the bag in hand is over. With a finger the bag hangs a little above it, so a cup or the dish under the finger counts first. */
@@ -689,7 +692,7 @@ function dragStep(dt){stir=Math.max(0,stir-dt*.8);for(const t of things)if(t.p.y
    if(g&&e.pointerId===g.id){if(!g.moved&&Math.hypot(e.clientX-g.x0,e.clientY-g.y0)>(g.touch?9:5)){g.moved=true;g.t0=performance.now();orbit.enableZoom=false;el.style.cursor='grabbing';g.x=g.x0;g.y=g.y0;if(busy||g.late)wait=g;else lift(g)}
      if(g.moved){g.x=e.clientX;g.fy=e.clientY;g.y=e.clientY-(g.touch&&g.t===tBag?34:0)}return}                               // keep the bag visible above the fingertip
    if(e.buttons||e.pointerType==='touch'||performance.now()-tk<80)return;tk=performance.now();el.style.cursor=pick(e.clientX,e.clientY)?'grab':''});
- const up=e=>{if(!g||e.pointerId!==g.id)return;const q=g;q.down=false;free();if(q.moved){if(drag===q)drop();else hint=''}else if(e.type==='pointerup')tap(q.t)};
+ const up=e=>{if(!g||e.pointerId!==g.id)return;const q=g;q.down=false;free();if(q.moved){if(drag===q)drop(e.type==='pointerup');else hint=''}else if(e.type==='pointerup')tap(q.t)};
  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
  addEventListener('blur',()=>{if(g){const q=g;q.down=false;free();if(drag===q)drop();else hint=''}})}
 
