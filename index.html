@@ -341,7 +341,7 @@ CUPS.forEach(([x,z,a],i)=>{const g=new T.Group();g.position.set(x,0,z);
      .replace('#include <color_fragment>',`float r=length(vL.xz);float dp=uH*(1.-pow(r,3.6))+.004;diffuseColor.rgb*=exp(-(uSig*uS*1.25+vec3(.5,.16,.12))*dp*4.6)*(.9+.1*st(1.,.96,r));`)
      .replace('#include <normal_fragment_maps>',`vec2 sl=(vec2(vn(vec3(vL.xz*5.,uT*.7)),vn(vec3(vL.zx*5.+9.,uT*.7)))-.5)*(.02+uRp*.35);sl+=vL.xz/max(r,.01)*(uRp*.35*cos(r*22.-uT*19.)*exp(-r*1.6)+.7*st(.95,1.,r));normal=normalize((viewMatrix*vec4(-sl.x,1.,-sl.y,0.)).xyz);`)}),{cast:false});
   tea.visible=false;c.add(tea);
-  const sp=mesh(spoonG,spoonM);sp.position.set(Math.cos(a+1.2)*.0,.082,0);const h=new T.Group();h.rotation.y=a+1.75;sp.position.set(0,.092,.445);sp.rotation.set(.17,0,.03);h.add(sp);
+  const sp=mesh(spoonG,spoonM),h=new T.Group();h.rotation.y=a+1.75;sp.position.set(0,.106,.42);sp.rotation.set(-.03,0,.08);h.add(sp);      // resting on the saucer: bowl on the slope, handle on the rim
   g.add(c,mesh(cupG.sUnder,plain),mesh(cupG.sTop,mS),mesh(cupG.sMid,plain),mesh(cupG.sRim,gold).translateY(.107),h);
   scene.add(g);cups.push({g,c,tea,u,x,z,rip:0})});
 
@@ -425,14 +425,27 @@ const poseHeld=(p,lean=new T.Quaternion(),hand=0)=>{const h=p.y+BH+.02,H=Math.ma
 /* standing in a cup, tag over the side at angle a from the handle */
 const poseCup=(i,a)=>{const c=cups[i].c;c.updateWorldMatrix(true,false);const L=(s,y)=>c.localToWorld(V(Math.cos(a)*s,y,Math.sin(a)*s)),q=c.getWorldQuaternion(new T.Quaternion());
   return{bag:L(-.012,.15),q:q.clone().multiply(Q(.04,a,0)),r:[[0,.562],[.13,.552],[.26,.506],[.345,.47],[.372,.4635],[.391,.449],[.397,.42],[.4,.392]].map(p=>L(...p)),t:q.multiply(Q(0,Math.PI/2-a,0)).multiply(Q(-.05,0,.04))}};
-const homePose=()=>{const h=S.bag;return h.k==='pot'?poseB():h.k==='cup'?poseCup(h.i,h.a):h.k==='dish'?poseRest(DISH.x,DISH.y,DISH.z,h.a):poseRest(h.x,0,h.z,h.a)};
-let bagA=homePose,bagB=homePose,bagMix=1,bagUp=0,bagNow=null;       // the bag is always somewhere between two poses
-const placeBag=()=>{let P=bagB();if(bagMix<1){const A=bagA(),k=bagMix,rise=Math.sin(k*Math.PI),up=(bagUp>.8?ease(Math.min(1,rise*1.6)):rise)*bagUp,mid=(a,b)=>{const v=a.clone().lerp(b,k);v.y+=up;return v};
+const poseFor=h=>h.k==='pot'?poseB():h.k==='cup'?poseCup(h.i,h.a):h.k==='dish'?poseRest(DISH.x,DISH.y,DISH.z,h.a):poseRest(h.x,0,h.z,h.a),homePose=()=>poseFor(S.bag);
+let bagA=homePose,bagB=homePose,bagMix=1,bagUp=0,bagNow=null,trip=null;       // the bag is always somewhere between two poses, or on a trip through several
+const hump=(k,u)=>{const rise=Math.sin(k*Math.PI);return(u>.8?ease(Math.min(1,rise*1.6)):rise)*u};
+/* Near the pot, a point of the string stays on its side of the glass: in, or out over the rim. */
+const sideOf=p=>{const l=pot.worldToLocal(p.clone());return Math.hypot(l.x,l.z)>.335};
+const keepSide=(p,out)=>{const l=pot.worldToLocal(p.clone()),d=Math.hypot(l.x,l.z),a=ss(l.y,1.07,1.24);if(a>=1||l.y<0)return p;
+  const o=outR(Math.min(l.y,1.02)),w=out?o*(1-a):d+.001-(d+.001-Math.max(.04,rAt(clamp(l.y,Y0,1.02))-.025))*(1-a);if(out?d>=w:d<=w||d>o+.04)return p;const k=w/Math.max(d,1e-4);l.x*=k;l.z*=k;return pot.localToWorld(l)};
+/* A trip: legs one after another, each eased, each starting a little before the last one ends, so the bag never stops on the way. */
+const tripPose=()=>{const {from,legs,t}=trip;let P={bag:from.bag.clone(),q:from.q.clone(),r:from.r.map(p=>p.clone()),t:from.t.clone()},prev=from,lift=0,glass=null;
+  for(const L of legs){const Q=L.pose(),k=ease(clamp((t-L.s)/(L.e-L.s),0,1));P.bag.addScaledVector(Q.bag.clone().sub(prev.bag),k);P.r.forEach((p,i)=>p.addScaledVector(Q.r[i].clone().sub(prev.r[i]),k));
+    P.q.slerp(Q.q,k);P.t.slerp(Q.t,k);lift+=hump(k,L.up);if(L.glass)glass=Q;prev=Q}
+  P.bag.y+=lift;P.r.forEach(p=>p.y+=lift);if(glass){const g=poseB();P.r=P.r.map((p,i)=>i?keepSide(p,sideOf(g.r[i])):p)}return P};
+const placeBag=()=>{let P=trip?tripPose():bagB();if(!trip&&bagMix<1){const A=bagA(),k=bagMix,rise=Math.sin(k*Math.PI),up=(bagUp>.8?ease(Math.min(1,rise*1.6)):rise)*bagUp,mid=(a,b)=>{const v=a.clone().lerp(b,k);v.y+=up;return v};
     P={bag:mid(A.bag,P.bag),q:A.q.clone().slerp(P.q,k),r:A.r.map((p,i)=>mid(p,P.r[i])),t:A.t.clone().slerp(P.t,k)}}
   P.r[0]=V(0,BH+.02,0).applyQuaternion(P.q).add(P.bag);bagNow=P;bag.position.copy(P.bag);bag.quaternion.copy(P.q);
   str.geometry.dispose();str.geometry=new T.TubeGeometry(new T.CatmullRomCurve3(P.r,false,'centripetal'),70,.0055,6);
   tag.position.copy(P.r[7]);tag.quaternion.copy(P.t)};
 const bagTo=(d,pose,up=0)=>{const from=bagNow;bagA=()=>from;bagB=pose;bagMix=0;bagUp=up;return tween(d,k=>bagMix=ease(k))};
+const bagTrip=async legs=>{let T=0;const o=legs.map((L,j)=>j<legs.length-1?Math.min(.2,.2*L.d,.2*legs[j+1].d):0);
+  legs.forEach((L,j)=>{L.s=T-(j?o[j-1]:0);T+=L.d;L.e=T+o[j]});trip={from:bagNow,legs,t:0};bagMix=0;
+  await tween(T,k=>trip.t=k*T);const end=legs[legs.length-1].pose;trip=null;bagA=bagB=end;bagMix=1};
 const inPotNow=()=>{const l=pot.worldToLocal(bag.position.clone());return Math.hypot(l.x,l.z)<.34&&l.y<1&&l.y>-.05};
 
 /* ---------- streams, steam ---------- */
@@ -522,11 +535,14 @@ const fillCup=run(async i=>{const c=carry.ket,q=cups[i];c.drop=.6;c.aim=V(q.x,1,
   await until(dt=>{if(stream.land){const d=Math.max(0,Math.min(.045*dt,CUPV-S.cups[i]));S.cupS[i]*=S.cups[i]/(S.cups[i]+d||1);S.cups[i]+=d;given+=d;q.rip=1}return S.cups[i]>=CUPV-.0005||(given>.008&&!hold)});
   stream.on=false;hint='';await tween(.45,k=>c.tilt=.42*(1-ease(k)));target=-1;c.side=detour(KET0,stands(q,c.yaw,1.3),POT0);await tween(1.5,k=>c.k=1-k)});
 const overPot=()=>poseHeld(V(POT0.x+AZ.x*.03,1.42,POT0.z+AZ.z*.03));
-async function sendBag(to){const was=inPotNow(),into=to.k==='pot';if(was||into)await lidTo(1);
-  if(was&&!into)await bagTo(.95,overPot);
-  if(into){if(!was){const d=Math.hypot(bag.position.x-POT0.x,bag.position.z-POT0.z),y=bag.position.y;await bagTo(clamp(d*.75+Math.abs(1.42-y)*.4,.25,1.2),overPot,y<1.1?Math.max(.55,hopOver(bag.position,POT0,KET0,.9,1.2)):0)}}
-  else{const p=to.k==='cup'?V(cups[to.i].x,.7,cups[to.i].z):to.k==='dish'?V(DISH.x,.32,DISH.z):V(to.x,.22,to.z),d=p.distanceTo(bag.position);await bagTo(clamp(d*.7,.12,1.2),()=>poseHeld(p),was?.3:d>.6?Math.max(.3,hopOver(bag.position,p,POT0,1.35,1.2),hopOver(bag.position,p,KET0,.9,1.2)):0)}
-  S.bag=to;S.inPot=into;await bagTo(into?(was?.5:1):.5,homePose);if(lidK>0)await lidTo(0)}
+async function sendBag(to){const was=inPotNow(),into=to.k==='pot',legs=[],home=()=>poseFor(to);
+  const lid=was||into?lidTo(1):null;if(was&&lid)await Promise.race([lid,tween(.55,()=>0)]);      // the bag starts up while the lid is still lifting
+  if(was&&!into)legs.push({pose:overPot,d:.95,up:0,glass:true});
+  if(into){if(!was){const d=Math.hypot(bag.position.x-POT0.x,bag.position.z-POT0.z),y=bag.position.y;legs.push({pose:overPot,d:clamp(d*.75+Math.abs(1.42-y)*.4,.25,1.2),up:y<1.1?Math.max(.55,hopOver(bag.position,POT0,KET0,.9,1.2)):0})}
+    legs.push({pose:home,d:was?.5:1.05,up:0,glass:true})}
+  else{const p=to.k==='cup'?V(cups[to.i].x,.7,cups[to.i].z):to.k==='dish'?V(DISH.x,.32,DISH.z):V(to.x,.22,to.z),a=was?overPot().bag:bag.position,d=p.distanceTo(a);
+    legs.push({pose:()=>poseHeld(p),d:clamp(d*.7,.12,1.2),up:was?.3:d>.6?Math.max(.3,hopOver(a,p,POT0,1.35,1.2),hopOver(a,p,KET0,.9,1.2)):0},{pose:home,d:.5,up:0})}
+  await Promise.all([bagTrip(legs),lid]);S.bag=to;S.inPot=into;bagA=bagB=homePose;if(lidK>0)await lidTo(0)}
 const moveBag=run(()=>sendBag(S.inPot?onDish():{k:'pot'}));
 const CUPV=.078;
 const pour=run(async i=>{
