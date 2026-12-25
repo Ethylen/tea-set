@@ -12,4 +12,6 @@ A realistic 3D tea set for the browser, made with [three.js](https://threejs.org
 - Drag a spoon into a cup and move it round to stir, or hold “Stir”. The tea climbs the wall of the cup, and if you stir too fast it goes over the rim; a fuller cup spills sooner. Stirring melts the sugar faster. Let go to leave the spoon in the cup, on a saucer or on the table. Tap a spoon for a few gentle turns.
 - Drag anywhere else to look around. Scroll or pinch to zoom.
 
+There is also something hidden. Try knocking on the bare table, five times, quickly. (Or type “smash”.) “Start over” mends whatever comes of it.
+
 Everything is in `index.html`. There is nothing to build. It loads three.js, a room light picture from [@pmndrs/assets](https://github.com/pmndrs/assets) and two fonts from the web, so it needs an internet connection.

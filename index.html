@@ -27,6 +27,7 @@ button.go{background:var(--ink);border-color:var(--ink);color:#fff}
 button:focus-visible,input:focus-visible+span,canvas:focus-visible{outline:3px solid var(--copper);outline-offset:2px}
 button[aria-disabled=true]{opacity:.45;cursor:default}
 fieldset{border:0;margin:0;padding:0;display:flex;background:#ece6d9;border-radius:9px}
+fieldset[hidden]{display:none}
 fieldset label{position:relative;cursor:pointer}
 fieldset input{position:absolute;opacity:0;inset:0}
 fieldset span{display:flex;align-items:center;min-height:46px;padding:0 13px;border-radius:9px;font-size:15px}
@@ -52,6 +53,7 @@ fieldset input:checked+span{background:var(--ink);color:#fff}
     <label><input type="radio" name="tea" id="t-green" value="green"><span>Green</span></label>
     <label><input type="radio" name="tea" id="t-hibiscus" value="hibiscus"><span>Hibiscus</span></label>
   </fieldset>
+  <button id="ham" hidden>Drop the hammer</button>
   <button id="reset">Start over</button>
 </div>
 <script type="module">
@@ -226,23 +228,51 @@ const table=mesh(new T.BoxGeometry(10,.22,8),patch(new T.MeshStandardMaterial({m
 table.position.set(0,-.11,.9);scene.add(table);
 const blob=(i,x,z,r,w)=>tableU.uB.value[i].set(x,z,r,w);
 
+/* ---------- cracks ---------- */
+/* uVs: the middles of the cells a thing breaks into; uHp, uHn: where it was hit, how far the cracks have run from there, and which way that spot faces; uAll: 1 when they run all through it */
+const NV=28,NH=6,crackU=()=>({uVs:{value:Array.from({length:NV},()=>V(0,0,0))},uVn:{value:0},uHp:{value:Array.from({length:NH},()=>new T.Vector4())},uHn:{value:Array.from({length:NH},()=>V(0,1,0))},uHc:{value:0},uAll:{value:0}});
+const CRACK=`uniform vec3 uVs[${NV}],uHn[${NH}];uniform vec4 uHp[${NH}];uniform int uVn,uHc;uniform float uAll;
+ /* how far p is from the edge of its cell, and which cell; the noise makes the edges ragged */
+ vec2 cell(vec3 p){p+=.075*(vec3(vn(p*9.),vn(p*9.+17.),vn(p*9.+31.))-.5)+.016*(vec3(vn(p*41.+3.),vn(p*41.+23.),vn(p*41.+47.))-.5);float b=99.,m=99.;int a=0;
+  for(int i=0;i<${NV};i++){if(i>=uVn)break;vec3 e=p-uVs[i];float d=dot(e,e);if(d<b){b=d;a=i;}}vec3 A=uVs[a];
+  for(int i=0;i<${NV};i++){if(i>=uVn)break;if(i==a)continue;vec3 e=uVs[i]-A;m=min(m,dot(e,(uVs[i]+A)*.5-p)/length(e));}return vec2(m,float(a));}
+ float hair(float d,float w,float px){return st(w+px,w*.25,d)*min(1.,w*1.6/px);}
+ /* x: a crack, y: crushed by the blow, z, w: cell(p) */
+ vec4 crack(vec3 p){float px=length(fwidth(p))*.6+1e-5;if(uVn==0)return vec4(0.,0.,9.,0.);vec2 c=cell(p);float see=uAll,ray=0.,cr=0.;
+  for(int h=0;h<${NH};h++){if(h>=uHc)break;vec3 v=p-uHp[h].xyz;float l=length(v);see=max(see,1.-l/(uHp[h].w*(.65+.7*vn(p*8.+float(h)*5.))));
+   if(l<.2){vec3 n=uHn[h],t=normalize(cross(n,vec3(.31,.87,.4))),b=cross(n,t);float a=atan(dot(v,t),dot(v,b))/6.28319*9.+vn(p*24.)*.6+float(h)*.37,len=min(uHp[h].w,.05+.12*h13(vec3(mod(floor(a),9.),float(h),3.)));
+    ray=max(ray,hair(abs(fract(a)-.5)*.698*l,.0019*max(0.,1.-l/len),px)*step(l,len));cr=max(cr,st(.024,.012,l+(vn(p*110.)-.5)*.018)*st(.0,.05,uHp[h].w));}}
+  return vec4(max(ray,see>0.?hair(c.x,.0031*sqrt(min(1.,see*2.5)),px):0.),cr,c);}`;
+/* porcelain (and its gold) that can crack; as a shard it is trimmed to its own cell, and is bare clay where it broke */
+const clay=(m,u,shard)=>{if(shard===true)m.side=T.DoubleSide;return patch(m,'clay'+shard,u,s=>{
+  s.vertexShader=s.vertexShader.replace('void main() {',`varying vec3 vL;varying float vC;void main(){`).replace('#include <begin_vertex>',`#include <begin_vertex>\nvL=position;vC=${shard?'skinIndex.x':'0.'};`);
+  s.fragmentShader=s.fragmentShader.replace('void main() {',`varying vec3 vL;varying float vC;${NOISE}${CRACK}void main(){${shard==='depth'?'if(abs(cell(vL).y-vC)>.5)discard;':'vec4 ck=crack(vL);'+(shard?'if(abs(ck.w-vC)>.5)discard;':'')}`);
+  if(shard==='depth')return;
+  s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   float raw=ck.y;${shard?'raw=gl_FrontFacing?max(raw,st(.0075,.0025,ck.z+(vn(vL*80.)-.5)*.008)):1.;ck.x*=st(.004,.02,ck.z);':''}
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.09,.06),ck.x*.88);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.74,.64)*(.72+.4*vn(vL*150.)),raw);`)
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.9,raw);').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-raw;')
+   .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-raw;\n#endif')})};
+
 /* ---------- materials ---------- */
 const gold=new T.MeshStandardMaterial({color:'#d9a441',metalness:1,roughness:.2});
 const walnut=patch(new T.MeshPhysicalMaterial({map:knobC,roughnessMap:knobH,bumpMap:knobH,bumpScale:.6,roughness:.9,clearcoat:.25,clearcoatRoughness:.35}),'walnut',{},toLin);
 /* Glass, streams: reflections stay at full strength over a see-through body; solid pieces also bend the room. */
-const glassMat=({key='shell',base=.03,edge=.5,bend=0,tint=[.86,.94,.9],side=T.FrontSide,cut='',extra='',uniforms={}})=>patch(
-  new T.MeshPhysicalMaterial({color:'#000',roughness:.02,ior:1.52,specularIntensity:1,transparent:true,premultipliedAlpha:true,depthWrite:false,side}),'g'+key+side,
-  {uTint:{value:new T.Color(...tint)},uA:{value:new T.Vector3(base,edge,bend)},uT,...uniforms},s=>{
-  s.vertexShader=s.vertexShader.replace('void main() {',`varying vec3 vL,vW;uniform float uT;${extra}
-   void main(){`).replace('#include <begin_vertex>','#include <begin_vertex>\nvL=position;'+(extra?'transformed+=wob(position,normal);':'')).replace('#include <fog_vertex>','vW=(modelMatrix*vec4(transformed,1.)).xyz;');
-  s.fragmentShader=s.fragmentShader.replace('void main() {',`varying vec3 vL,vW;uniform vec3 uTint,uA;${cut?POTFN:''}
-   void main(){${cut}`).replace('#include <opaque_fragment>',`
+const glassMat=({key='shell',base=.03,edge=.5,bend=0,tint=[.86,.94,.9],side=T.FrontSide,cut='',extra='',uniforms={},crack=null,shard=false})=>patch(
+  new T.MeshPhysicalMaterial({color:'#000',roughness:.02,ior:1.52,specularIntensity:1,transparent:true,premultipliedAlpha:true,depthWrite:false,side}),'g'+key+side+(crack?shard?'s':'c':''),
+  {uTint:{value:new T.Color(...tint)},uA:{value:new T.Vector3(base,edge,bend)},uT,...uniforms,...crack},s=>{
+  s.vertexShader=s.vertexShader.replace('void main() {',`varying vec3 vL,vW;${shard?'varying float vC;':''}uniform float uT;${extra}
+   void main(){`).replace('#include <begin_vertex>','#include <begin_vertex>\nvL=position;'+(shard?'vC=skinIndex.x;':'')+(extra?'transformed+=wob(position,normal);':'')).replace('#include <fog_vertex>','vW=(modelMatrix*vec4(transformed,1.)).xyz;');
+  s.fragmentShader=s.fragmentShader.replace('void main() {',`varying vec3 vL,vW;uniform vec3 uTint,uA;${cut?POTFN:''}${crack?(shard?'varying float vC;':'')+NOISE+CRACK:''}
+   void main(){${crack?'vec4 ck=crack(vL);'+(shard?'if(abs(ck.w-vC)>.5)discard;':''):''}${cut}`).replace('#include <opaque_fragment>',`
    vec3 vd=normalize(vViewPosition);float nv=min(1.,abs(dot(normal,vd)));float fr=pow(1.-nv,2.6);
    vec3 rd=refract(-vd,normal,1./1.45);rd=refract(rd,normalize(normal*-.35-vd*.65)*-1.,1.);
    vec3 bent=textureCubeUV(envMap,envMapRotation*inverseTransformDirection(normalize(mix(-vd,rd-normal*.9,.7)),viewMatrix),.06).rgb*envMapIntensity;
    float al=clamp(uA.x+uA.y*fr,0.,1.);
    vec3 body=mix(vec3(.10,.12,.11)+bent*.35,bent*.8,uA.z)*uTint;
-   vec3 lit=totalSpecular+body*al;${SAFE('lit','6.')}
+   vec3 lit=totalSpecular+body*al;${SAFE('lit','6.')}${crack?`
+   float gn=.55+.9*vn(vL*60.),white=ck.x*.8;${shard?'white=max(white*st(.004,.02,ck.z),st(.012,.002,ck.z)*.85);':''}
+   lit=mix(lit,vec3(.66,.82,.76)*gn,white);al=mix(al,.88,white);lit=mix(lit,vec3(.86,.93,.9)*(.6+.5*vn(vL*140.)),ck.y*.8);al=mix(al,.93,ck.y*.8);`:''}
    gl_FragColor=vec4(lit,al);`).replace('#include <premultiplied_alpha_fragment>','')});
 
 /* ---------- teapot ---------- */
@@ -258,20 +288,21 @@ float bodyIn(vec3 p){float f=(p.y-${Y0})/${(Y1-Y0).toFixed(4)}*${(NR-1).toFixed(
 float spoutIn(vec3 p){float b=-9.;for(int i=0;i<${NS-1};i++){vec3 d=uSp[i+1].xyz-uSp[i].xyz,e=p-uSp[i].xyz;float h=clamp(dot(e,d)/dot(d,d),0.,1.);b=max(b,mix(uSp[i].w,uSp[i+1].w,h)-length(e-d*h));}return b;}`;
 const potU={uR:{value:prof},uSp:{value:spSeg},uInv:{value:new T.Matrix4()}};
 
-const pot=new T.Group();scene.add(pot);
+const pot=new T.Group(),potCk=crackU(),potParts=[];scene.add(pot);
 {
   const outer=inner.map((p,i)=>{const a=inner[Math.max(0,i-1)],b=inner[Math.min(inner.length-1,i+1)],l=Math.hypot(b.x-a.x,b.y-a.y);return new T.Vector2(Math.max(0,p.x+(b.y-a.y)/l*.022),p.y-(b.x-a.x)/l*.026)});
   const lip=[[.356,1.045],[.35,1.056],[.34,1.052]].map(p=>new T.Vector2(...p));
   const shell=lathe([...outer,...lip,...[...inner].reverse()],128);
-  const back=o=>mesh(o,glassMat({side:T.BackSide,edge:.35}),{cast:false,recv:false,order:1}),front=o=>mesh(o,glassMat({edge:.6}),{cast:false,recv:false,order:6});
+  const back=o=>mesh(o,glassMat({side:T.BackSide,edge:.35,crack:potCk}),{cast:false,recv:false,order:1}),front=o=>mesh(o,glassMat({edge:.6,crack:potCk}),{cast:false,recv:false,order:6});
   pot.add(back(shell),front(shell));
-  const cut='if(bodyIn(vL)>-.012)discard;',o={cut,uniforms:potU};
+  const cut='if(bodyIn(vL)>-.012)discard;',o={cut,uniforms:potU,crack:potCk};
   const inG=sweep(spoutPts,t=>spoutR(t)-WALL,{cap:false,m:32});
   for(const g of [spoutG,inG])pot.add(mesh(g,glassMat({key:'cut',side:T.BackSide,edge:.4,...o}),{cast:false,recv:false,order:1}),mesh(g,glassMat({key:'cut',edge:.75,base:.05,...o}),{cast:false,recv:false,order:6}));
   const tipRing=mesh(new T.TorusGeometry(spoutR(1)-WALL/2,WALL/1.7,12,40),glassMat({key:'solid',base:.3,edge:.7,bend:.8}),{cast:false,recv:false,order:7});
   tipRing.position.copy(TIP);tipRing.quaternion.setFromUnitVectors(V(0,0,1),TDIR);pot.add(tipRing);
   const handle=sweep([[-.5,.69],[-.66,.8],[-.86,.84],[-1.02,.74],[-1.05,.55],[-.97,.37],[-.8,.25],[-.57,.22]],t=>.041+.022*Math.pow(Math.abs(2*t-1),6),{q:()=>1.15,m:28});
-  pot.add(mesh(handle,glassMat({key:'cut',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,edge:.5,bend:1}),{cast:false,recv:false,order:7}));
+  pot.add(mesh(handle,glassMat({key:'cut',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,edge:.5,bend:1,crack:potCk}),{cast:false,recv:false,order:7}));
+  tipRing.updateMatrix();potParts.push([shell,'shell'],[spoutG,'cut'],[inG,'cut'],[handle,'han'],[tipRing.geometry.clone().applyMatrix4(tipRing.matrix),'ring']);
 }
 const POT0=V(-.12,.06,0), YAW0=-.3;
 /* lid */
@@ -350,13 +381,13 @@ const plain=porc(),texC=sprig(2048,512,2,.1),texS=sprig(4096,512,5,.1);
 const cupIn=smooth([[0,.05],[.12,.054],[.2,.076],[.272,.135],[.322,.23],[.345,.33],[.362,.44]],50);
 const cupG={out:lathe(smooth([[.186,.012],[.19,.034],[.25,.078],[.31,.16],[.345,.26],[.362,.36],[.376,.442]],60),96),
   foot:lathe(smooth([[0,.03],[.15,.028],[.163,.004],[.175,0],[.186,.006],[.187,.014]],30),64),
-  inn:lathe([...cupIn].reverse(),96),rim:new T.TorusGeometry(.369,.0078,10,96).rotateX(Math.PI/2),
+  inn:lathe([...cupIn].reverse(),96),rim:new T.TorusGeometry(.369,.0078,10,96).rotateX(Math.PI/2).translate(0,.445,0),
   han:sweep([[.364,.366],[.415,.402],[.5,.385],[.53,.3],[.49,.205],[.4,.14],[.287,.118]],t=>.02+.008*Math.pow(Math.abs(2*t-1),5),{q:t=>1.35,m:18,cap:false}),
   sUnder:lathe(smooth([[0,.018],[.19,.018],[.2,.002],[.225,0],[.238,.012],[.41,.046],[.565,.1]],50),96),
   sTop:lathe(smooth([[.565,.113],[.5,.088],[.42,.066],[.3,.047]],40),96),sMid:lathe(smooth([[.3,.047],[.25,.038],[.23,.031],[.1,.031],[0,.031]],24),96),
   sRim:new T.TorusGeometry(.566,.0078,10,96).rotateX(Math.PI/2)};
 /* inner lathes run downward, so they face up and in; flip the sprig strip the right way round */
-const mC=porc(texC),mS=porc(texS);
+const mS=porc(texS);
 /* the pot's stand: white, so the tea glows against it */
 const stand=new T.Group();stand.add(mesh(lathe(smooth([[0,.06],[.55,.06],[.66,.06],[.685,.052],[.69,.03],[.685,.008],[.66,0],[0,0]].reverse(),60),96),porc()),mesh(new T.TorusGeometry(.682,.0085,10,120).rotateX(Math.PI/2),gold).translateY(.05));scene.add(stand);
 /* teaspoon: the middle of its bowl at 0, the tip toward +x, the handle toward -x, hollow side up.
@@ -375,7 +406,7 @@ const cupAt=v=>{let i=1;while(i<cupIn.length-1&&cupVol[i]<v)i++;const k=clamp((v
 const CH=.046,CDIM=`vec3(${CH}*(.45+.55*k)*(1.+.9*m*k),${CH}*max(.06,k*(1.-.25*m)),${CH}*(.45+.55*k)*(1.+.9*m*k))`,cubeDim=k=>{const m=1-k;return[CH*(.45+.55*k)*(1+.9*m*k),CH*Math.max(.06,k*(1-.25*m))]};
 CUPS.forEach(([x,z,a],i)=>{const g=new T.Group();g.position.set(x,0,z);
   const c=new T.Group();c.position.y=.031;c.rotation.y=a;
-  c.add(mesh(cupG.out,mC),mesh(cupG.foot,plain),mesh(cupG.inn,plain),mesh(cupG.rim,gold).translateY(.445),mesh(cupG.han,plain));
+  const ck=crackU(),bare=clay(porc(),ck,false);c.add(mesh(cupG.out,clay(porc(texC),ck,false)),mesh(cupG.foot,bare),mesh(cupG.inn,bare),mesh(cupG.rim,clay(gold.clone(),ck,false)),mesh(cupG.han,bare));
   const u={uSig:waterU.uSig,uT,uS:{value:0},uH:{value:0},uRp:{value:0},uRc:{value:new T.Vector2()},uFoam:{value:0},uDome:{value:0},uR:{value:.3},uY:{value:.3},uCam:{value:V(0,0,0)},uNb:{value:0},uCb:{value:Array.from({length:5},()=>new T.Vector4())},uCa:{value:[0,0,0,0,0]},uSw:{value:new T.Vector4()},uTop:{value:1},uAng:{value:0},uYaw:{value:a},uSpOn:{value:0},uSpM:{value:new T.Matrix4()}};
   const tea=mesh(new T.RingGeometry(0,1,72,10).rotateX(-Math.PI/2),patch(new T.MeshPhysicalMaterial({color:'#fbf8f1',roughness:.015,ior:1.33,specularIntensity:1.3}),'cuptea',u,s=>{
     s.vertexShader=s.vertexShader.replace('void main() {',`varying vec3 vL;varying float vH;uniform float uDome,uTop;uniform vec4 uSw;void main(){`).replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -411,7 +442,7 @@ CUPS.forEach(([x,z,a],i)=>{const g=new T.Group();g.position.set(x,0,z);
   tea.onBeforeRender=()=>c.worldToLocal(u.uCam.value.copy(cam.position));
   tea.visible=false;c.add(tea);
   g.add(c,mesh(cupG.sUnder,plain),mesh(cupG.sTop,mS),mesh(cupG.sMid,plain),mesh(cupG.sRim,gold).translateY(.107));
-  scene.add(g);cups.push({g,c,tea,u,x,z,rip:0,foam:0,om:0,ang:0,sl:[0,0],sv:[0,0],crest:0,fling:0,over:0,sp:null})});
+  scene.add(g);cups.push({g,c,tea,u,ck,get gone(){return things[i].gone},x,z,rip:0,foam:0,om:0,ang:0,sl:[0,0],sv:[0,0],crest:0,fling:0,over:0,sp:null})});
 const ripple=(i,x,z,a,foam=0)=>{const q=cups[i],p=q.c.worldToLocal(V(x,.3,z));q.u.uRc.value.set(p.x,p.z);q.rip=Math.max(q.rip,a);q.foam=Math.max(q.foam,foam)};
 
 /* ---------- copper kettle ---------- */
@@ -714,6 +745,7 @@ const run=f=>async(...a)=>{if(busy)return;busy=true;note='';ui();try{await f(...
 let back=null;                                                       // where a vessel returns when it was carried off to pour
 const goBack=t=>{if(back){t.up=0;t.p.set(back[0],0,back[1]);loose=false;t.put();back=null}},origin=p=>back?{x:back[0],z:back[1]}:p;      // called while it is in the air
 const addWater=run(async(least=.17)=>{
+  if(tPot.gone){note=PIECES;return}
   if(S.vol>VMAX-.01&&!hold){note='The pot is full. Hold “Add water” to make it overflow.';return}
   const c=carry.ket;c.drop=.95;c.aim=V(POT0.x+.17,1.5,POT0.z+.02);c.yaw=approach(POT0.x,POT0.z,KET0,KYAW0,1.3,[],[-YAW0,Math.PI-YAW0]);c.side=detour(KET0,stands(POT0,c.yaw,1.3),POT0,1.3);target=-1;let given=0,t=0;
   await Promise.all([lidTo(1),(async()=>{await tween(.25,()=>0);await tween(1.1,k=>c.k=k)})()]);
@@ -727,7 +759,7 @@ const addWater=run(async(least=.17)=>{
 });
 /* from the kettle or the teapot into cup i, or onto the table at x,z when i<0. Flows while held, and at least `least`. */
 const pourInto=run(async(kind,i,least,x,z)=>{
-  const P=kind==='pot';if(P&&S.vol<.012){note='Not enough in the pot. Add water first.';return}
+  const P=kind==='pot';if(P&&tPot.gone){note=PIECES;return}if(P&&S.vol<.012){note='Not enough in the pot. Add water first.';return}
   const c=carry[kind],q=i>=0?cups[i]:{x,z},rest=P?POT0:KET0,yaw0=P?YAW0:KYAW0,reach=P?1.4:1.3,other=P?KET0:POT0;
   c.drop=i>=0?.6:.9;c.aim=V(q.x,P?.95:1,q.z);target=i>=0?i:-2;
   c.yaw=approach(q.x,q.z,origin(rest),yaw0,reach,P?[[KET0.x,KET0.z,1.3],...others(q,1.06)]:[[POT0.x,POT0.z,1.4],[POT0.x+1,POT0.z+.31,.75]],i>=0&&spoonIn(i)>=0?[S.spoon[spoonIn(i)].a-q.c.rotation.y]:[]);
@@ -748,8 +780,8 @@ const pourInto=run(async(kind,i,least,x,z)=>{
 /* water straight from the kettle into a cup; tea from the pot into the next cup with room */
 const fillCup=(i,least=SPLASH)=>pourInto('ket',i,least);
 let lastCup=0;
-const pour=(i,least=SPLASH)=>{if(i===undefined||i<0){i=S.cups.findIndex(v=>v<CUPV-.012);if(i<0&&hold)i=lastCup}
-  if(i<0){if(!busy)note='All four cups are full. Tap one to drink it, or hold to overflow.';return}
+const pour=(i,least=SPLASH)=>{if(i===undefined||i<0){i=S.cups.findIndex((v,i)=>!cups[i].gone&&v<CUPV-.012);if(i<0&&hold&&!cups[lastCup].gone)i=lastCup}
+  if(i<0){if(!busy)note=cups.every(q=>q.gone)?'There is no cup left to pour. “Start over” mends them.':cups.some(q=>q.gone)?'No whole cup has room. Tap one to drink it, or “Start over” to mend the rest.':'All four cups are full. Tap one to drink it, or hold to overflow.';return}
   lastCup=i;return pourInto('pot',i,least)};
 const overPot=()=>poseHeld(V(POT0.x+AZ.x*.03,1.42,POT0.z+AZ.z*.03));
 async function sendBag(to){const was=inPotNow(),into=to.k==='pot',legs=[],home=()=>poseFor(to);
@@ -761,12 +793,12 @@ async function sendBag(to){const was=inPotNow(),into=to.k==='pot',legs=[],home=(
   else{const p=to.k==='cup'?V(cups[to.i].x,.7,cups[to.i].z):to.k==='dish'?V(DISH.x,.32,DISH.z):V(to.x,.22,to.z),a=was?overPot().bag:bag.position,d=p.distanceTo(a);
     legs.push({pose:()=>poseHeld(p),d:clamp(d*.7,.12,1.2),up:was?.3:d>.6?Math.max(.3,hopOver(a,p,POT0,1.35,1.2),hopOver(a,p,KET0,.9,1.2)):0},{pose:home,d:.5,up:0})}
   await Promise.all([bagTrip(legs),lid,out]);S.bag=to;S.inPot=into;bagA=bagB=homePose;if(lidK>0)await lidTo(0)}
-const moveBag=run(()=>sendBag(S.inPot?onDish():{k:'pot'}));
+const moveBag=run(async()=>{if(tPot.gone){note=PIECES;return}await sendBag(S.inPot?onDish():{k:'pot'})});
 const CUPV=.078,CUPB=cupVol[cupVol.length-1]-.004;              // the usual fill, and the brim
 const drink=run(async i=>{const v=S.cups[i],q=cups[i];await tween(1.5,k=>{const up=Math.sin(Math.PI*k);q.c.position.y=.031+ease(clamp(up*1.3,0,1))*.5;q.c.position.z=ease(clamp(up*1.3,0,1))*.25;q.c.rotation.x=.0;if(k>.3)S.cups[i]=v*(1-ease(clamp((k-.3)/.4,0,1)))});S.cups[i]=0;S.sugar[i]=0;S.melt[i]=[]});
 const cupClick=i=>S.cups[i]>.004?drink(i):pour(i,Infinity);
 /* a cube from `a` falls into cup i, or to the table at x,z */
-const sweetest=()=>{const wet=S.cups.some(v=>v>.004);let b=-1,m=5;S.sugar.forEach((n,i)=>{if((!wet||S.cups[i]>.004)&&n<m){m=n;b=i}});return b};
+const sweetest=()=>{const wet=S.cups.some(v=>v>.004);let b=-1,m=5;S.sugar.forEach((n,i)=>{if(!cups[i].gone&&(!wet||S.cups[i]>.004)&&n<m){m=n;b=i}});return b};
 const fallTo=async(a,b,up,d)=>{fly.visible=true;await tween(d,k=>{fly.position.lerpVectors(a,b,k);fly.position.y=lerp(a.y,b.y,k*k)+Math.sin(Math.PI*k)*up;fly.rotation.set(k*4,k*3,0)});fly.visible=false};
 const intoCup=async(i,a,up=0,d=.3)=>{const q=cups[i],y=S.cups[i]>.004?cupAt(S.cups[i])[1]:.07;
   /* it settles on the side away from the viewer, where it can be watched through the tea */
@@ -775,10 +807,11 @@ const intoCup=async(i,a,up=0,d=.3)=>{const q=cups[i],y=S.cups[i]>.004?cupAt(S.cu
   if(S.cups[i]>.004){ripple(i,at.x,at.z,1,.55);splash(at.x,at.y,at.z,9,1.25,teaTint(S.cupS[i]),.009)}
   note=S.sugar[i]+(S.sugar[i]>1?' sugars':' sugar')+' in that cup. '+(S.left?S.left+' left in the bowl.':'The bowl is empty.')};
 const addSugar=run(async(i=sweetest())=>{if(!S.left){note='The sugar bowl is empty. Start over to refill it.';return}
+  if(cups.every(q=>q.gone)){note='There is no cup left to sweeten. “Start over” mends them.';return}
   if(i<0||S.sugar[i]>=5){note='That is plenty of sugar.';return}
   S.left--;const q=cups[i];await intoCup(i,sugarB.position.clone().add(V(0,.32,0)),.55+hopOver(sugarB.position,q,POT0,1.2,.9),.75)});
 const tap=t=>t.k==='cup'?cupClick(t.i):t.k==='bag'?moveBag():t.k==='ket'?addWater():t.k==='cube'||t.k==='sugar'?addSugar():t.k==='spoon'?stirUp(t.n):0;
-const reset=run(async()=>{await Promise.all(S.spoon.map((h,n)=>h.k==='sauc'&&h.i===n?0:sendSpoon(n,{k:'sauc',i:n})));
+const reset=run(async()=>{ham.hush=true;if(breaks.some(B=>B.t.gone))hint='Putting the pieces back together…';try{await mendAll()}finally{ham.hush=false;hint=''}await Promise.all(S.spoon.map((h,n)=>h.k==='sauc'&&h.i===n?0:sendSpoon(n,{k:'sauc',i:n})));
   const from=things.map(t=>[t.p.x,t.p.z]);
   if(things.some((t,i)=>Math.hypot(from[i][0]-t.home[0],from[i][1]-t.home[1])>.01)||S.bag.k!=='dish'||S.bag.a){
     if(S.bag.k!=='dish')await sendBag({k:'dish',a:0});const a0=S.bag.a;if(a0)tween(.5,k=>S.bag.a=a0*(1-ease(k)));
@@ -832,7 +865,7 @@ async function sendSpoon(n,to){const s=spoons[n],from={p:s.P.p.clone(),q:s.P.q.c
 /* why a cup cannot be stirred by spoon n */
 const noStir=(i,n)=>S.bag.k==='cup'&&S.bag.i===i?'Take the tea bag out of that cup first.':spoonIn(i,n)>=0?'There is already a spoon in that cup.':'';
 /* the cup whose mouth is under the pointer, and where in it: 1 is the rim. Once in, the hand may swing wider than the cup. */
-function mouthAt(d){const r=camRight();let best={i:-1},m=9;cups.forEach((c,i)=>{const p=V(c.x,c.g.position.y+.43,c.z),e=p.clone().addScaledVector(r,.37).project(cam);p.project(cam);const R=Math.max(12,Math.hypot((e.x-p.x)*innerWidth,(e.y-p.y)*innerHeight)/2),x=(d.x-(p.x+1)*innerWidth/2)/R,y=(d.y-(1-p.y)*innerHeight/2)/R,l=Math.hypot(x,y);
+function mouthAt(d){const r=camRight();let best={i:-1},m=9;cups.forEach((c,i)=>{if(c.gone)return;const p=V(c.x,c.g.position.y+.43,c.z),e=p.clone().addScaledVector(r,.37).project(cam);p.project(cam);const R=Math.max(12,Math.hypot((e.x-p.x)*innerWidth,(e.y-p.y)*innerHeight)/2),x=(d.x-(p.x+1)*innerWidth/2)/R,y=(d.y-(1-p.y)*innerHeight/2)/R,l=Math.hypot(x,y);
     if(l<(d.cup===i?1.55:.95)&&(d.cup===i?l-9:l)<m){m=d.cup===i?l-9:l;best={i,x,y}}});return best}
 function dragSpoon(d,dt){const p=d.p,o=mouthAt(d),n=d.t.n,r=camRight(),inside=d.deep&&p.y<.66;d.age+=dt;let x=p.x,z=p.z,y=.66,f=12;
   if(o.i!==d.cup&&!inside){d.cup=o.i;d.deep=false}
@@ -893,7 +926,7 @@ function swirl(i,dt){const q=cups[i],u=q.u,v=S.cups[i],sp=q.sp;q.sp=null;u.uSpOn
 const litre=v=>v<.995?Math.round(v*100)*10+' ml':v.toFixed(1)+' L';
 const ui=()=>{for(const i of ['water','bag','pour','stir','sugar','reset'])$(i).setAttribute('aria-disabled',busy);$('tip').style.opacity=busy&&innerHeight<=480?0:'';$('bag').textContent=S.inPot?'Lift the bag out':'Steep the tea bag'};
 const status=()=>{if(hint)return say(hint);if(note)return say(note);
-  if(S.bag.k==='cup'&&!busy){const i=S.bag.i,v=S.cupS[i];return say(S.cups[i]>.008?(v<.97?'The bag is steeping in a cup: ':'The cup is ready: ')+(v<.18?'a faint blush':v<.42?'light':v<.72?'well brewed':'strong')+'.':'The bag is in a cup. Hold the kettle over it to add hot water.')}if(S.vol<.015)return say('The pot is empty. Add water to begin.');const s=S.strength,b=litre(S.vol)+' in the pot. ';
+  if(S.bag.k==='cup'&&!busy){const i=S.bag.i,v=S.cupS[i];return say(S.cups[i]>.008?(v<.97?'The bag is steeping in a cup: ':'The cup is ready: ')+(v<.18?'a faint blush':v<.42?'light':v<.72?'well brewed':'strong')+'.':'The bag is in a cup. Hold the kettle over it to add hot water.')}if(tPot.gone)return say(PIECES);if(S.vol<.015)return say('The pot is empty. Add water to begin.');const s=S.strength,b=litre(S.vol)+' in the pot. ';
   const w=s<.02?'clear water':s<.18?'a faint blush':s<.42?'light':s<.72?'well brewed':'strong';say(b+(S.inPot&&s<.97?(S.vol>.05?'Steeping: '+w+'.':'Add water over the bag.'):s<.02?'Clear water: drop the tea bag in.':TEAS[S.tea].name+', '+w+'.'))};
 /* press and hold to pour: a short press gives a splash. A click with no press (screen readers) gives the usual amount. */
 for(const [id,act] of [['water',v=>addWater(v?.17:.02)],['pour',v=>pour(undefined,v?Infinity:SPLASH)],['stir',()=>stirUp()]]){const el=$(id);
@@ -973,13 +1006,13 @@ function handOver(d,go){const t=d.t;drag=null;busy=false;t.up=t.p.y;back=d.from;
 /* the cup or dish whose picture is under the pointer, else the cup whose rim is near it */
 const seenAt=()=>{const h=ray.intersectObjects(grips.filter(g=>g.userData.t.k==='cup'||g.userData.t===tDish),false)[0];return h?h.object.userData.t:null};
 const onPot=()=>ray.intersectObjects(grips.filter(g=>g.userData.t===tPot).slice(0,2),false).length>0;      // its belly or neck, not the spout or the handle
-const nearCup=(rad)=>{const s=seenAt();if(s)return s.k==='cup'?s.i:-1;const h=onPlane(.36);if(!h)return-1;let b=-1,m=rad;cups.forEach((c,i)=>{const d=Math.hypot(h.x-c.x,h.z-c.z);if(d<m){m=d;b=i}});return b};
+const nearCup=(rad)=>{const s=seenAt();if(s)return s.k==='cup'?s.i:-1;const h=onPlane(.36);if(!h)return-1;let b=-1,m=rad;cups.forEach((c,i)=>{const d=Math.hypot(h.x-c.x,h.z-c.z);if(d<m&&!c.gone){m=d;b=i}});return b};
 /* follows the pointer and says what the teapot or kettle in hand would pour into: go starts it, msg is what to tell */
 function aimPour(d){const t=d.t;follow(d);let over=false;const far=Math.hypot(d.x-d.x0,d.y-d.y0)>Math.min(40,innerWidth/14),x0=t.p.x,z0=t.p.z;      // far: clearly away from where it was picked up
-  if(t.k==='ket'){const u=upright(POT0.x,POT0.z),sx=d.want[0]+Math.cos(KYAW0)*1.14,sz=d.want[1]-Math.sin(KYAW0)*1.14;const s=seenAt();over=(u.d<.55&&u.y>.12&&u.y<1.7&&!(s&&s.k==='cup'&&(upright(s.p.x,s.p.z).far<u.far||!onPot())))||Math.hypot(sx-POT0.x,sz-POT0.z)<.32;
+  if(t.k==='ket'){const u=upright(POT0.x,POT0.z),sx=d.want[0]+Math.cos(KYAW0)*1.14,sz=d.want[1]-Math.sin(KYAW0)*1.14;const s=seenAt();over=!tPot.gone&&((u.d<.55&&u.y>.12&&u.y<1.7&&!(s&&s.k==='cup'&&(upright(s.p.x,s.p.z).far<u.far||!onPot())))||Math.hypot(sx-POT0.x,sz-POT0.z)<.32);
     if(over&&d.age<.2)d.o0=true;if(d.o0&&!far)over=false;
     if(over){const x=x0-POT0.x,z=z0-POT0.z,e=Math.hypot(x,z)||1;d.want=[POT0.x+x/e*1.97,POT0.z+z/e*1.97]}}                      // stay on the side it came from
-  let go=null,msg='';const yaw=t.k==='pot'?YAW0:KYAW0,L=1.14,sx=d.want[0]+Math.cos(yaw)*L,sz=d.want[1]-Math.sin(yaw)*L;let c=nearCup(.42);if(far&&seenAt()?.k!=='cup'){const tip=carry[t.k].tip;let m=.25;ray.setFromCamera(tip.clone().project(cam),cam);cups.forEach((q,i)=>{const u=upright(q.x,q.z);if(u.d<m&&u.y>.35&&u.y<Math.min(tip.y+.1,d.c1===i?1.15:.95)){m=u.d;c=i}})}d.c1=c;if(c<0)c=cups.findIndex(q=>Math.hypot(sx-q.x,sz-q.z)<.3);      // pointer on a cup, else the spout seen over one
+  let go=null,msg='';const yaw=t.k==='pot'?YAW0:KYAW0,L=1.14,sx=d.want[0]+Math.cos(yaw)*L,sz=d.want[1]-Math.sin(yaw)*L;let c=nearCup(.42);if(far&&seenAt()?.k!=='cup'){const tip=carry[t.k].tip;let m=.25;ray.setFromCamera(tip.clone().project(cam),cam);cups.forEach((q,i)=>{const u=upright(q.x,q.z);if(!q.gone&&u.d<m&&u.y>.35&&u.y<Math.min(tip.y+.1,d.c1===i?1.15:.95)){m=u.d;c=i}})}d.c1=c;if(c<0)c=cups.findIndex(q=>!q.gone&&Math.hypot(sx-q.x,sz-q.z)<.3);      // pointer on a cup, else the spout seen over one
   if(c>=0&&d.age<.2)d.c0=c;if(c===d.c0&&!far)c=-1;      // it was already behind the pointer when the vessel was picked up
   let full=false;
   if(over){full=S.vol>VMAX-.01;go=()=>addWater(.02);msg=full?'The pot is full. Keep still to overflow it.':'Keep still to add water. Let go to stop.'}
@@ -995,8 +1028,8 @@ function dragThing(d,dt){const t=d.t,x0=t.p.x,z0=t.p.z,vessel=t.k==='pot'||t.k==
   if(!go||!(Math.hypot(d.x-d.ax,d.y-d.ay)<14)){d.ax=d.x;d.ay=d.y;d.dwell=0}else d.dwell+=dt;      // only when held still, not when passing by
   if(go&&!table)t.up=Math.max(t.up,.14);if(d.dwell>(table||full?1.2:.3))handOver(d,go)}
 /* what the bag in hand is over. With a finger the bag hangs a little above it, so a cup or the dish under the finger counts first. */
-function bagZone(d){aim(d.x,d.fy??d.y);const p=d.p,c0=nearCup(.42),off=Math.hypot(p.x-POT0.x-AZ.x*.03,p.z-POT0.z-AZ.z*.03),inside=off<.36&&p.y<1.14;d.plate=seenAt()===tDish;const clear=c0>=0&&(upright(cups[c0].x,cups[c0].z).far<upright(POT0.x,POT0.z).far||!onPot());aim(d.x,d.y);      // clear: that cup is not seen through the pot
-  const u=upright(POT0.x,POT0.z),onCup=c0>=0&&(u.d>.35?clear||d.fy!==undefined&&d.fy!==d.y:clear&&!inside),potHit=!onCup&&u.d<(d.zone==='pot'?.82:.6)&&u.y>-.05&&u.y<2.2;let c=c0;
+function bagZone(d){aim(d.x,d.fy??d.y);const p=d.p,c0=nearCup(.42),off=tPot.gone?9:Math.hypot(p.x-POT0.x-AZ.x*.03,p.z-POT0.z-AZ.z*.03),inside=off<.36&&p.y<1.14;d.plate=seenAt()===tDish;const clear=c0>=0&&(upright(cups[c0].x,cups[c0].z).far<upright(POT0.x,POT0.z).far||!onPot());aim(d.x,d.y);      // clear: that cup is not seen through the pot
+  const u=tPot.gone?{d:9,y:0,far:99}:upright(POT0.x,POT0.z),onCup=c0>=0&&(u.d>.35?clear||d.fy!==undefined&&d.fy!==d.y:clear&&!inside),potHit=!onCup&&u.d<(d.zone==='pot'?.82:.6)&&u.y>-.05&&u.y<2.2;let c=c0;
   if(potHit&&c>=0&&!inside&&upright(cups[c].x,cups[c].z).far>u.far)c=-1;                                       // a cup seen through the pot
   d.zone=potHit&&(inside||c<0)?'pot':c>=0?'cup':'table';d.cup=c;return{off,inside,u}}
 function dragBag(d,dt){const p=d.p,ax=POT0.x+AZ.x*.03,az=POT0.z+AZ.z*.03,RIM=1.32,open=lidK>.92,{off,inside,u}=bagZone(d),c=d.cup;let x=p.x,y=p.y,z=p.z,lid=0;
@@ -1018,19 +1051,142 @@ function dragCube(d,dt){const h=onPlane(.62);if(!h)return;const [x,z]=inArea(h.x
 function dragStep(dt){stir=Math.max(0,stir-dt*.8);for(const t of things)if(t.p.y!==t.up){t.p.y+=(t.up-t.p.y)*Math.min(1,dt*13);if(Math.abs(t.p.y-t.up)<.0008)t.p.y=t.up;t.put()}
   if(wait&&!busy){const d=wait,q=d.t.p||bag.position;wait=null;if(d.down){d.at=V(q.x,q.y+.35,q.z);lift(d)}}      // grabbed while something else was still moving
   if(drag){aim(drag.x,drag.y);(drag.t===tBag?dragBag:drag.t===tCube?dragCube:drag.t.k==='spoon'?dragSpoon:dragThing)(drag,dt)}}
-{const el=R.domElement;let g=null,tk=0;                                    // g: the pointer that is down on an object
+{const el=R.domElement;let g=null,tk=0,press=null;                         // g: the pointer that is down on an object; press: one that is down on nothing, or with the hammer in hand
  const free=()=>{g=null;orbit.enableRotate=orbit.enableZoom=true;el.style.cursor=''};
  el.addEventListener('pointerdown',e=>{
    if(g){if(e.pointerId!==g.id&&(!g.moved||performance.now()-g.t0<250)){const q=g;q.down=false;free();if(drag===q)undo(q)}return}      // a second finger: this is a pinch, not a grab
-   if(!e.isPrimary||e.button>0)return;const h=pick(e.clientX,e.clientY,e.pointerType==='touch');if(!h)return;
+   if(!e.isPrimary){press=null;return}if(e.button>0)return;press={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()};if(ham.on)return;const h=pick(e.clientX,e.clientY,e.pointerType==='touch');if(!h)return;press=null;knocks=0;
    g={id:e.pointerId,x0:e.clientX,y0:e.clientY,touch:e.pointerType==='touch',t:h.t,at:h.at,late:busy,moved:false,down:true};orbit.enableRotate=false},true);
  el.addEventListener('pointermove',e=>{
    if(g&&e.pointerId===g.id){if(!g.moved&&Math.hypot(e.clientX-g.x0,e.clientY-g.y0)>(g.touch?9:5)){g.moved=true;g.t0=performance.now();orbit.enableZoom=false;el.style.cursor='grabbing';g.x=g.x0;g.y=g.y0;if(busy||g.late)wait=g;else lift(g)}
      if(g.moved){g.x=e.clientX;g.fy=e.clientY;g.y=e.clientY-(g.touch&&(g.t===tBag||g.t===tCube||g.t.k==='spoon')?34:0)}return}                               // keep the bag visible above the fingertip
-   if(e.buttons||e.pointerType==='touch'||performance.now()-tk<80)return;tk=performance.now();el.style.cursor=pick(e.clientX,e.clientY)?'grab':''});
- const up=e=>{if(!g||e.pointerId!==g.id)return;const q=g;q.down=false;free();if(q.moved){if(drag===q)drop(e.type==='pointerup');else hint=''}else if(e.type==='pointerup')tap(q.t)};
+   if(e.buttons||e.pointerType==='touch'||performance.now()-tk<80)return;tk=performance.now();if(ham.on){const a=hamAim(e.clientX,e.clientY);if(a&&!ham.sw)hamTo(a);return}el.style.cursor=pick(e.clientX,e.clientY)?'grab':''});
+ const up=e=>{const w=press;if(w&&w.id===e.pointerId){press=null;if(e.type==='pointerup'&&Math.hypot(e.clientX-w.x,e.clientY-w.y)<8&&performance.now()-w.t<500){if(ham.on)swing(w.x,w.y);else knock(w.x,w.y)}return}
+   if(!g||e.pointerId!==g.id)return;const q=g;q.down=false;free();if(q.moved){if(drag===q)drop(e.type==='pointerup');else hint=''}else if(e.type==='pointerup')tap(q.t)};
  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
  addEventListener('blur',()=>{if(g){const q=g;q.down=false;free();if(drag===q)drop();else hint=''}})}
+
+/* ---------- the hammer: knock five times on the bare table, or type “smash” ---------- */
+/* A thing cracks a little more with each blow. Its cracks are the borders of the cells around B.vs, and those same cells are the pieces it falls into. */
+const breaks=[{t:tPot,g:pot,u:potCk,need:4,near:.17,far:.52,cap:26,mar:.13,parts:potParts,mats:()=>{const o={shard:true,crack:potCk},two=a=>[T.BackSide,T.FrontSide].map(side=>glassMat({...a,...o,side,edge:side===T.BackSide?.4:.65}));
+    return{shell:two({}),cut:two({key:'cut',cut:'if(bodyIn(vL)>-.012)discard;',uniforms:potU,base:.05}),han:two({key:'han',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,bend:1}),ring:two({key:'solid',base:.3,bend:.8})}}},
+  ...cups.map((q,i)=>({t:things.find(t=>t.i===i),i,g:q.c,u:q.ck,need:3,near:.13,far:.33,cap:20,mar:.1,parts:[[cupG.out,'tex'],[cupG.foot,'plain'],[cupG.inn,'plain'],[cupG.han,'plain'],[cupG.rim,'gold']],
+    mats:()=>({tex:[clay(porc(texC),q.ck,true)],plain:[clay(porc(),q.ck,true)],gold:[clay(gold.clone(),q.ck,true)]})}))].map(B=>Object.assign(B,{hits:[],vs:null,brk:0,shake:0,bodies:[]}));
+const PIECES='The teapot is in pieces. “Start over” mends it.';
+/* cells: small round the first blow, larger away from it */
+function cells(B,at){const pts=[],vs=[at.clone()];for(const [g] of B.parts){const p=g.attributes.position;for(let i=0;i<p.count;i+=3)pts.push(V(p.getX(i),p.getY(i),p.getZ(i)))}
+  for(let n=0;n<2600&&vs.length<B.cap;n++){const p=pts[rnd()*pts.length|0],r=lerp(B.near,B.far,Math.min(1,p.distanceTo(at)/(B.far*2.4)));if(vs.every(v=>v.distanceTo(p)>r))vs.push(p)}
+  B.vs=vs;vs.forEach((v,i)=>B.u.uVs.value[i].copy(v));B.u.uVn.value=vs.length}
+/* Cut the parts into cells. A triangle goes to every cell it may touch; the shader trims it along the crack. */
+function cut(B){const vs=B.vs,n=vs.length,own=vs.map(()=>[]),out={},gap=vs.map(a=>vs.map(b=>2*a.distanceTo(b)*B.mar)),d=new Float64Array(n);
+  for(const [g,kind] of B.parts){const {position:P,normal:N,uv:U}=g.attributes,ix=g.index.array,o=out[kind]??={p:[],n:[],u:[],s:[],i:[]},in_=new Uint32Array(P.count);
+    for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),z=P.getZ(i);let a=0,m=0;for(let s=0;s<n;s++){const v=vs[s];d[s]=(x-v.x)**2+(y-v.y)**2+(z-v.z)**2;if(d[s]<d[a])a=s}
+      for(let s=0;s<n;s++)if(d[s]-d[a]<=gap[a][s])m|=1<<s;in_[i]=m;own[a].push(V(x,y,z))}
+    for(let s=0;s<n;s++){const map=new Int32Array(P.count).fill(-1);for(let k=0;k<ix.length;k+=3){if(!((in_[ix[k]]|in_[ix[k+1]]|in_[ix[k+2]])>>>s&1))continue;
+        for(let j=0;j<3;j++){const v=ix[k+j];if(map[v]<0){map[v]=o.s.length/4;o.p.push(P.getX(v),P.getY(v),P.getZ(v));o.n.push(N.getX(v),N.getY(v),N.getZ(v));o.u.push(U?U.getX(v):0,U?U.getY(v):0);o.s.push(s,0,0,0)}o.i.push(map[v])}}}}
+  return{own,geo:Object.entries(out).map(([kind,o])=>{const g=new T.BufferGeometry();for(const [k,a,m] of [['position',o.p,3],['normal',o.n,3],['uv',o.u,2]])g.setAttribute(k,new T.Float32BufferAttribute(a,m));
+    g.setAttribute('skinIndex',new T.Uint16BufferAttribute(o.s,4));const w=new Float32Array(o.s.length);for(let i=0;i<w.length;i+=4)w[i]=1;g.setAttribute('skinWeight',new T.BufferAttribute(w,4));g.setIndex(o.i);return[kind,g]})}}
+/* one rigid piece: com, its middle in the thing's own space; pts, the outermost of its points, which is what it lands on */
+const body=(pts,M)=>{const com=pts.reduce((a,p)=>a.add(p),V(0,0,0)).divideScalar(pts.length),r=pts.map(p=>p.clone().sub(com)),q=new T.Quaternion().setFromRotationMatrix(M);
+  const pick=[r.reduce((a,b)=>b.lengthSq()>a.lengthSq()?b:a)],near=r.map(p=>p.distanceToSquared(pick[0]));while(pick.length<Math.min(18,r.length)){let k=0;near.forEach((v,i)=>{if(v>near[k])k=i});pick.push(r[k]);r.forEach((p,i)=>near[i]=Math.min(near[i],p.distanceToSquared(r[k])))}
+  return{com,pts:pick,rad:pick[0].length(),I:Math.max(.0006,r.reduce((a,p)=>a+p.lengthSq(),0)/r.length*.67),p:com.clone().applyMatrix4(M),q,v:V(0,0,0),w:V(0,0,0),calm:0,age:0,rest:false}};
+const bodyM=(b,m)=>{const o=b.com.clone().negate().applyQuaternion(b.q).add(b.p);return m.compose(o,b.q,ONE)},ONE=V(1,1,1);
+const place=B=>B.bodies.forEach((b,j)=>{if(b.lid){bodyM(b,M).decompose(lid.position,lid.quaternion,tmpS)}else bodyM(b,B.bones[j].matrixWorld)});
+/* the height of what a piece can lie on */
+const ground=(x,z)=>{if(Math.abs(x)>5||z<-3.1||z>4.9)return-99;for(const pl of plates){const r=Math.hypot(x-pl.x(),z-pl.z());if(pl.y()<.2&&r<(pl.flat?.685:.572*pl.k))return pl.y()+(pl.flat?.06:pl.k*plateY(r/pl.k))}return 0};
+const SOLID={cup:[.38,.48],pot:[.64,1.1],ket:[.58,.7],bowl:[.37,.24],sugar:[.28,.22]},FALL=30;
+const rv=V(0,0,0),vp=V(0,0,0),nr=V(0,1,0),jv=V(0,0,0),dq=new T.Quaternion();
+function bodyStep(b,dt){b.age+=dt;b.v.y-=FALL*dt;b.p.addScaledVector(b.v,dt);b.q.premultiply(dq.set(b.w.x*dt/2,b.w.y*dt/2,b.w.z*dt/2,1)).normalize();let deep=0,on=0;
+  for(const c of b.pts){rv.copy(c).applyQuaternion(b.q);const x=b.p.x+rv.x,z=b.p.z+rv.z,g=ground(x,z),pen=g-b.p.y-rv.y;if(pen<=0||pen>.5)continue;on++;deep=Math.max(deep,pen);
+    nr.set(0,1,0);if(g>0&&pen<.05){const e=.01,gx=ground(x+e,z)-ground(x-e,z),gz=ground(x,z+e)-ground(x,z-e);if(Math.abs(gx)+Math.abs(gz)<.03)nr.set(-gx/(2*e),1,-gz/(2*e)).normalize()}
+    vp.crossVectors(b.w,rv).add(b.v);const vn=vp.dot(nr);if(vn>=0)continue;jv.crossVectors(rv,nr);const j=-(1+(vn<-1.2?.28:0))*vn/(1+jv.lengthSq()/b.I);
+    b.v.addScaledVector(nr,j);b.w.addScaledVector(jv,j/b.I);vp.addScaledVector(nr,-vn);const s=vp.length();if(s>1e-4){vp.divideScalar(-s);jv.crossVectors(rv,vp);const f=Math.min(.45*j,s/(1+jv.lengthSq()/b.I));b.v.addScaledVector(vp,f);b.w.addScaledVector(jv,f/b.I)}}
+  if(on){b.p.y+=Math.min(deep*.5,.02);const k=Math.exp(-dt*(1.6+b.age*2));b.v.x*=k;b.v.z*=k;b.w.multiplyScalar(k)}
+  for(const t of things){const s=SOLID[t.k];if(!s||t.gone||b.p.y>t.p.y+s[1]||b.p.y<t.p.y-.1)continue;const dx=b.p.x-t.p.x,dz=b.p.z-t.p.z,d=Math.hypot(dx,dz)||.01,m=s[0]+b.rad*.45;if(d<m){const o=Math.min(m-d,dt*4);b.p.x+=dx/d*o;b.p.z+=dz/d*o;const vn=(b.v.x*dx+b.v.z*dz)/d;if(vn<0){b.v.x-=dx/d*vn*1.3;b.v.z-=dz/d*vn*1.3}}}
+  b.calm=on&&b.v.lengthSq()+b.w.lengthSq()*b.I<.06?b.calm+dt:0;if(b.calm>.25||b.p.y<-6||b.age>7&&on){b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0)}}
+const wake=(b,x,y,z)=>{b.rest=false;b.age=b.calm=0;b.v.set(x,y,z);b.w.set(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(7)};
+/* crumbs that fly off */
+const NCH=150,chipI=new T.InstancedMesh(new T.TetrahedronGeometry(1),new T.MeshStandardMaterial({roughness:.35}),NCH),chipL=Array.from({length:NCH},()=>({s:0,on:false,p:V(0,0,0),v:V(0,0,0),e:new T.Euler(),w:0}));let chn=0,chipsMove=true;
+chipI.frustumCulled=false;chipI.castShadow=true;chipI.setColorAt(0,new T.Color());scene.add(chipI);
+function chips(p,n,k,power,glass){for(let i=0;i<k;i++){const j=chn=(chn+1)%NCH,c=chipL[j];c.s=.006+rnd()*rnd()*.02;c.on=true;c.p.copy(p);c.v.set(rnd()-.5,rnd()*.9,rnd()-.5).multiplyScalar(2.6*power).addScaledVector(n,(.6+rnd()*1.6)*power);c.e.set(rnd()*6,rnd()*6,rnd()*6);c.w=(rnd()-.5)*30;
+    chipI.setColorAt(j,glass?new T.Color(.62,.76,.7):new T.Color(.95,.92,.85))}chipI.instanceColor.needsUpdate=true;chipsMove=true}
+const chipStep=dt=>{if(!chipsMove)return;chipsMove=false;chipL.forEach((c,i)=>{if(c.on){chipsMove=true;c.v.y-=FALL*dt;c.p.addScaledVector(c.v,dt);c.e.x+=c.w*dt;c.e.z+=c.w*.7*dt;const g=ground(c.p.x,c.p.z)+c.s*.35;
+      if(c.p.y<g&&c.p.y>g-.4){c.p.y=g;if(c.v.y>-1.1){c.on=false}else{c.v.y*=-.3;c.v.x*=.55;c.v.z*=.55;c.w*=.5}}else if(c.p.y<-6)c.on=false,c.s=0}
+    dum.position.copy(c.p);dum.rotation.copy(c.e);dum.scale.set(c.s,c.s*.45,c.s);dum.updateMatrix();chipI.setMatrixAt(i,dum.matrix)});chipI.instanceMatrix.needsUpdate=true};
+const allGrips=grips,regrip=()=>grips=allGrips.filter(g=>!g.userData.t.gone);      // what is broken cannot be picked up, filled or stirred
+
+/* what was in the thing, or leaning on it, comes to rest beside it */
+const dropSpoon=async n=>{const s=spoons[n],i=S.spoon[n].i,to=plateFree(i,n)?{k:'sauc',i}:spoonHome(n),from={p:s.P.p.clone(),q:s.P.q.clone()};let k=0;s.get=()=>{const P=spoonPose(to);return{p:from.p.clone().lerp(P.p,k),q:from.q.clone().slerp(P.q,k)}};await tween(.32,u=>k=u*u);S.spoon[n]=to;s.get=null};
+const dropBag=async(x,z)=>{S.bag=bagSpot(x,z);S.inPot=false;await bagTo(.45,homePose,.12)};
+/* v litres run out over the table from x,z, some of it thrown */
+function burst(B,x,z,y,v,r0,r1,col){const n=Math.min(46,8+v*90|0),far=v*.25/n;for(let i=0;i<n;i++){const a=rnd()*6.283,w=.8+rnd()*2.2;drip(V(x+Math.cos(a)*r0*.5,y*(.3+rnd()*.7),z+Math.sin(a)*r0*.5),col,.012+rnd()*.016,0,V(Math.cos(a)*w,.6+rnd()*2.2,Math.sin(a)*w));ds[dn].tiny=false;ds[dn].vol=far}
+  let left=v*.75,t=0;until(dt=>{t+=dt;const k=Math.min(1,t/.8);for(let i=0;i<3&&left>0;i++){const g=Math.min(left,v*.75*dt/.8/3),a=rnd()*6.283,r=lerp(r0,r1,k*Math.sqrt(rnd()));left-=g;addSpill(clamp(x+Math.cos(a)*r,-4.6,4.6),clamp(z+Math.sin(a)*r,-2.6,4.4),g,col)}return left<=1e-6||!B.t.gone})}
+function shatter(B,at,n){const i=B.i,cup=i>=0,jobsNow=[];B.g.updateWorldMatrix(true,false);const W=B.g.matrixWorld.clone(),{own,geo}=cut(B);
+  B.bones=B.vs.map(()=>new T.Bone());B.skel=new T.Skeleton(B.bones,B.vs.map(()=>new T.Matrix4()));const mats=B.mats();
+  B.skins=geo.flatMap(([kind,g])=>mats[kind].map((m,j)=>{const x=new T.SkinnedMesh(g,m);x.bind(B.skel,new T.Matrix4());x.boundingSphere=new T.Sphere(at.clone(),3);x.frustumCulled=false;x.castShadow=x.receiveShadow=cup;x.customDepthMaterial=cup?clay(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),B.u,'depth'):undefined;if(!cup)x.renderOrder=j?6:1;scene.add(x);return x}));
+  const mid=V(0,cup?.2:.45,0).applyMatrix4(W);
+  B.bodies=own.map((pts,j)=>body(pts.length>3?pts:[B.vs[j],B.vs[j],B.vs[j]],W));if(!cup){const pts=[];for(const c of lid.children){const p=c.geometry.attributes.position;for(let k=0;k<p.count;k+=7)pts.push(V(p.getX(k),p.getY(k),p.getZ(k)))}lid.updateMatrixWorld();B.bodies.push(Object.assign(body(pts,lid.matrixWorld),{lid:true}))}
+  for(const b of B.bodies){const o=b.p.clone().sub(mid).setY(0),l=o.length()||1,hit=Math.exp(-b.p.distanceTo(at)*(cup?4:2.4));o.multiplyScalar((.5+rnd()*.9)*(cup?1:1.25)/l);
+    if(b.lid)b.v.set((rnd()-.5)*.5,.2,(rnd()-.5)*.5),b.w.set(rnd()-.5,0,rnd()-.5).multiplyScalar(3);else{b.v.copy(o).addScaledVector(n,-hit*1.6);b.v.y=.2+rnd()*.9+hit*.8;b.w.set(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(5+hit*8)}}
+  chips(at,n,cup?16:26,1.25,!cup);for(const b of B.bodies)if(!b.lid&&rnd()<.7)chips(b.p,n,1,.8,!cup);
+  B.t.gone=true;B.g.visible=false;regrip();place(B);
+  if(cup){const q=cups[i],v=S.cups[i],s=S.cupS[i],col=teaTint(s);S.cups[i]=0;if(v>.0008){const rest=plates[i].add(v*.45,s)+v*.55;saucers[i].ripple(0,0,1);burst(B,q.x,q.z,.35,rest,.5,.95,col)}
+    for(const c of S.melt[i])if(S.lumps.length<12){const a=rnd()*6.283;S.lumps.push([q.x+Math.cos(a)*.74,q.z+Math.sin(a)*.74,rnd()*3,c.k,c.w])}S.melt[i]=[];S.sugar[i]=0;
+    S.spoon.forEach((h,k)=>{if(h.k==='cup'&&h.i===i)jobsNow.push(()=>dropSpoon(k))});if(S.bag.k==='cup'&&S.bag.i===i)jobsNow.push(()=>dropBag(q.x,q.z))
+    note=cups.every(q=>q.gone)?'That was the last cup. “Start over” mends them all.':'Smash! “Start over” mends it.'}
+  else{const v=S.vol,s=S.strength,col=teaTint(s);S.vol=S.strength=S.steeped=0;if(v>.002)burst(B,POT0.x,POT0.z,.7,plates[5].add(v*.04,s)+v*.96,.7,1.75,col);if(S.inPot)jobsNow.push(()=>dropBag(POT0.x+.3,POT0.z+.8));note='Smash! '+PIECES}
+  if(jobsNow.length){const told=note;run(()=>Promise.all(jobsNow.map(f=>f())))();note=told}}
+/* a blow at p, from the side n points to */
+function blow(B,p,n){B.g.updateWorldMatrix(true,false);const l=B.g.worldToLocal(p.clone()),nl=n.clone().applyQuaternion(B.g.getWorldQuaternion(new T.Quaternion()).invert()),glass=B.i===undefined;
+  if(!B.vs)cells(B,l);const h=B.hits.length%NH;for(const o of B.hits)o.to*=1.45;B.hits.push({r:.01,to:glass?.34:.2});B.u.uHp.value[h].set(l.x,l.y,l.z,.01);B.u.uHn.value[h].copy(nl);B.u.uHc.value=B.hits.length;B.shake=1;
+  chips(p,n,4+B.hits.length*2,.75,glass);if(glass)stir=Math.max(stir,.5);else{const q=cups[B.i];q.rip=Math.max(q.rip,.8);q.sv[0]-=nl.x*.7;q.sv[1]-=nl.z*.7}
+  const left=B.need-B.hits.length,what=glass?'teapot':'cup';if(left>0){note=left===1?'The '+what+' is barely holding together.':B.hits.length===1?'Tick. A hairline crack.':'The cracks are spreading.';return}
+  /* the last blow: the cracks race right through, it holds for a moment, then it goes */
+  const id=B.brk=rnd()||1;note='Uh-oh…';(async()=>{await tween(.34,k=>{if(B.brk===id){B.u.uAll.value=k*k;B.shake=Math.max(B.shake,.5)}});await until(()=>B.brk!==id||!busy&&!drag&&!wait);if(B.brk===id)shatter(B,p,n)})()}
+/* back together: every piece the way it came, then the cracks close */
+async function mend(B){B.brk=0;if(!B.vs)return;const hs=B.hits,u=B.u;B.hits=[];
+  if(B.t.gone){B.mending=true;const W=B.g.matrixWorld,q1=B.g.getWorldQuaternion(new T.Quaternion()),L=pot.localToWorld(LIDON.clone()),way=B.bodies.map((b,j)=>({p:b.p.clone(),q:b.q.clone(),to:b.lid?b.com.clone().applyQuaternion(q1).add(L):b.com.clone().applyMatrix4(W),s:b.lid?.4:rnd()*.35}));
+    await tween(1.25,k=>{B.bodies.forEach((b,j)=>{const w=way[j],e=ease(clamp((k-w.s)/.6,0,1));b.p.lerpVectors(w.p,w.to,e).y+=Math.sin(Math.PI*e)*(b.lid?.5:.22);b.q.copy(w.q).slerp(q1,e)});place(B)});
+    B.skins.forEach(x=>{scene.remove(x);x.geometry.dispose();x.material.dispose();x.customDepthMaterial?.dispose()});B.skel.dispose();B.skins=B.bones=null;B.bodies=[];B.mending=false;B.t.gone=false;B.g.visible=true;regrip()}
+  const a=u.uAll.value;await tween(.5,k=>{u.uAll.value=a*(1-k);hs.forEach((h,i)=>u.uHp.value[i%NH].w=h.r*(1-k)+.001)});u.uHc.value=u.uVn.value=u.uAll.value=0;B.vs=null}
+const mendAll=()=>{chipL.forEach(c=>{c.s=0;c.on=false});chipsMove=true;return Promise.all(breaks.map(mend))};
+
+/* The hammer itself, a small one for toffee: the middle of its face at 0, striking down along -y, the handle toward +x. */
+const HAND=V(1.2,.19,0),IDLE=.5,hamG=new T.Group(),hamIn=new T.Group(),ham={on:false,k:0,at:V(.6,.5,1.2),q:new T.Quaternion(),to:null,qt:new T.Quaternion(),up:IDLE,sw:null};
+{const steel=new T.MeshStandardMaterial({color:'#c9ced6',metalness:1,roughness:.24}),wood=lathe(smooth([[0,-.02],[.03,-.015],[.033,.05],[.026,.25],[.024,.45],[.034,.75],[.043,1],[.04,1.13],[.022,1.17],[0,1.175]],60),28).rotateZ(-Math.PI/2);
+  hamIn.add(mesh(lathe(smooth([[0,0],[.062,.002],[.078,.014],[.08,.06],[.066,.085],[.05,.11],[.05,.27],[.044,.31],[.03,.37],[.014,.415],[0,.418]],70),48),steel),mesh(wood.translate(0,.19,0),walnut),mesh(new T.CylinderGeometry(.036,.034,.05,28).rotateZ(Math.PI/2).translate(.075,.19,0),gold));hamG.add(hamIn);hamG.visible=false;scene.add(hamG)}
+/* what the hammer would meet under the pointer: a cup, the teapot, something else, or the wood */
+function hamAim(x,y){aim(x,y);const eye=ray.ray.direction,h=ray.intersectObjects(grips,false).find(h=>!['spoon','bag'].includes(h.object.userData.t.k));if(!h){const p=onPlane(0);if(!p)return null;p.y=Math.max(0,ground(p.x,p.z));return p.y>-1&&Math.abs(p.x)<5&&p.z>-3.1&&p.z<4.9?{p,n:V(0,1,0)}:null}
+  const t=h.object.userData.t,B=breaks.find(b=>b.t===t),o=B?ray.intersectObjects(B.i>=0?B.g.children.slice(0,5):[...B.g.children.slice(0,8),...lid.children],false).filter(q=>q.face)[0]:null;let p,n;
+  if(o){p=o.point.clone();n=o.face.normal.clone().transformDirection(o.object.matrixWorld);if(n.dot(eye)>0)n.negate()}
+  else{const c=t.p||h.point;n=V(h.point.x-c.x,0,h.point.z-c.z);if(n.lengthSq()<.001)n.set(-eye.x,0,-eye.z);n.normalize();p=h.point.clone();if(B?.i>=0){p.y=clamp(p.y,.12,.44);const r=cupR(p.y-.031)+.014;p.set(c.x+n.x*r,p.y,c.z+n.z*r)}}
+  return{t,B,p,n}}
+const hamTo=a=>{ham.to=a.p.clone();const Y=a.n.clone().multiplyScalar(.8).add(V(0,.75,0)).normalize(),X=camRight().multiplyScalar(.9).add(V(0,.25,0));X.addScaledVector(Y,-X.dot(Y)).normalize();ham.qt.setFromRotationMatrix(new T.Matrix4().makeBasis(X,Y,X.clone().cross(Y)))};
+function swing(x,y){if(ham.sw&&ham.sw.t<.2)return;const a=hamAim(x,y);if(!a)return;hamTo(a);ham.sw={t:0,a,from:ham.up}}
+function meet({t,B,p,n}){if(ham.hush)return;const far=t?.12:.2;cups.forEach(q=>q.rip=Math.max(q.rip,far));if(B){if(!B.t.gone&&!B.brk)blow(B,p,n);return}
+  if(t){note=t.k==='ket'?'Clang! The kettle is copper. Try the teapot or a cup.':'That one is spared. Try the teapot or a cup.';return}
+  for(const C of breaks)if(C.t.gone&&!C.mending)for(const b of C.bodies){const dx=b.p.x-p.x,dz=b.p.z-p.z,d=Math.hypot(dx,dz)||.01;if(d<.75){const k=(1-d/.75)*2.2;wake(b,dx/d*k,1+k*1.1,dz/d*k)}}}      // the pieces jump
+const hamSet=v=>{if(ham.on===v||v&&(drag||wait))return;ham.on=v;ham.sw=null;$('ham').hidden=!v;document.querySelector('#bar fieldset').hidden=v;$('tip').hidden=true;R.domElement.style.cursor=v?'crosshair':'';note=v?'You found the toffee hammer. Tap the teapot or a cup.':'';
+  if(v){hamTo({p:V(.75,.75,1.1),n:V(0,1,0)});ham.at.copy(ham.to);ham.q.copy(ham.qt);if(!ham.warm)warmUp()}status()};
+/* draw one speck of each kind of broken piece, so that the first smash does not wait for its shaders */
+const warmUp=()=>{ham.warm=true;const s=new T.Skeleton([new T.Bone()],[new T.Matrix4()]),g=new T.BufferGeometry(),z=(k,n,C=Float32Array)=>g.setAttribute(k,new T.BufferAttribute(new C(3*n),n));z('position',3);z('normal',3);z('uv',2);z('skinIndex',4,Uint16Array);z('skinWeight',4);g.setIndex([0,1,2]);const all=[];
+  for(const B of breaks.slice(0,2))for(const m of Object.values(B.mats()).flat()){const x=new T.SkinnedMesh(g,m);x.bind(s,new T.Matrix4());x.boundingSphere=new T.Sphere(V(0,0,0),1);x.frustumCulled=false;if(B.i>=0){x.castShadow=x.receiveShadow=true;x.customDepthMaterial=clay(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),B.u,'depth')}scene.add(x);all.push(x)}
+  let n=0;until(()=>++n>3).then(()=>{all.forEach(x=>scene.remove(x));g.dispose();s.dispose();ham.kept=all})};      // the materials are kept, and with them the programs
+function hamStep(dt){const a=1-Math.exp(-dt*22);
+  for(const B of breaks){B.shake=Math.max(0,B.shake-dt*3.2);const w=still?0:Math.sin(now*70)*B.shake*B.shake;if(B.i>=0)B.g.rotation.z=w*.035;
+    B.hits.forEach((h,i)=>{h.r+=(h.to-h.r)*(1-Math.exp(-dt*9));h.to+=dt*.012*Math.exp(-h.to*2);B.u.uHp.value[i%NH].w=h.r});
+    if(B.t.gone&&!B.mending){const n=Math.max(1,Math.ceil(dt/.009));let go=false;for(const b of B.bodies)if(!b.rest){go=true;for(let i=0;i<n;i++)bodyStep(b,dt/n)}if(go)place(B)}}
+  for(const t of things){const s=t.was??=t.p.clone();if(t.p.distanceToSquared(s)>1e-6){s.copy(t.p);if(t.p.y<.12&&!t.gone)for(const B of breaks)if(B.t.gone&&!B.mending)for(const b of B.bodies)if(b.rest&&Math.hypot(b.p.x-t.p.x,b.p.z-t.p.z)<t.r+b.rad){b.rest=false;b.calm=b.age=0}}}      // something set down among the pieces moves them
+  chipStep(dt);
+  ham.k=clamp(ham.k+(ham.on?dt*2.4:-dt*3.5),0,1);hamG.visible=ham.k>0;if(!hamG.visible)return;const w=ham.sw;
+  if(w){const t0=w.t;w.t+=dt;ham.up=w.t<.13?lerp(w.from,.95,ease(w.t/.13)):w.t<.2?.95*(1-((w.t-.13)/.07)**2):lerp(0,IDLE,ease(clamp((w.t-.22)/.3,0,1)));if(t0<.2&&w.t>=.2){ham.at.copy(ham.to);ham.q.copy(ham.qt);ham.up=0;meet(w.a)}if(w.t>.52)ham.sw=null}else ham.up+=(IDLE-ham.up)*a;
+  if(ham.to){ham.at.lerp(ham.to,a);ham.q.slerp(ham.qt,a)}hamG.position.copy(ham.at);hamG.position.y+=(1-ease(ham.k))*2.4;hamG.quaternion.copy(ham.q);
+  hamIn.rotation.z=-ham.up;hamIn.position.copy(HAND).sub(tmp.copy(HAND).applyQuaternion(hamIn.quaternion))}
+/* five quick knocks on the bare table */
+let knocks=0,knockAt=0;const knock=(x,y)=>{aim(x,y);const p=onPlane(0),t=performance.now();if(!p||Math.abs(p.x)>5||p.z<-3.1||p.z>4.9){knocks=0;return}
+  knocks=t-knockAt<900?knocks+1:1;knockAt=t;cups.forEach(q=>q.rip=Math.max(q.rip,.06*knocks));if(knocks>=5){knocks=0;hamSet(true)}};
+let typed='';addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='Escape')return hamSet(false);if(e.key.length===1){typed=(typed+e.key.toLowerCase()).slice(-5);if(typed==='smash'){typed='';hamSet(true)}}});
+$('ham').onclick=()=>hamSet(false);
 
 /* ---------- frame ---------- */
 const sigTo=new T.Vector3();let level=0;
@@ -1062,7 +1218,7 @@ orbit.target.set(.05,.36,.5);cam.position.set(1.0,3.3,9.3);size();addEventListen
 const M=new T.Matrix4(),zero=new T.Matrix4().makeScale(0,0,0),tmp=V(0,0,0),tilt=new T.Quaternion(),tmpS=V(0,0,0),stain=new T.Color();let dripAcc=0,sprayAcc=0,corner=0;
 /* what a falling drop meets at x,z: its height, and the cup (i), plate (pl), pot or bare table it belongs to */
 function floorAt(x,z){const d=(a,b)=>Math.hypot(x-a,z-b);if(d(pot.position.x,pot.position.z)<.33&&pot.position.y<.2&&S.vol>.002)return{y:Math.max(level,.1),pot:true};
-  for(let i=0;i<cups.length;i++){const c=cups[i];if(d(c.x,c.z)<.36)return{y:c.g.position.y+.031+(S.cups[i]>.0008?cupAt(S.cups[i])[1]:.055),i}}
+  for(let i=0;i<cups.length;i++){const c=cups[i];if(!c.gone&&d(c.x,c.z)<.36)return{y:c.g.position.y+.031+(S.cups[i]>.0008?cupAt(S.cups[i])[1]:.055),i}}
   for(const pl of plates){const r=d(pl.x(),pl.z());if(r<pl.r){const bed=pl.flat?.06:plateY(r/pl.k);return{y:pl.y()+pl.k*bed,pl,r}}}return{y:0}}
 function landed(d,u){const {x,z}=d.p,s=Math.max(.3,S.strength),v=d.vol??(d.tiny?.00002:d.r**3*26);
   if(u.pot){waterU.uHit.value.set(x,z,Math.max(waterU.uHit.value.z,d.tiny?.05:.16),0);return}
@@ -1070,11 +1226,11 @@ function landed(d,u){const {x,z}=d.p,s=Math.max(.3,S.strength),v=d.vol??(d.tiny?
   if(u.pl){u.pl.add(v,s);if(rnd()<(d.tiny?.6:1))bead(u.pl,x,z,d.r*(d.tiny?1.1:1.25),d.col);if(!d.tiny){u.pl.pool.ripple((x-u.pl.x())/u.pl.k,(z-u.pl.z())/u.pl.k,.8);splash(x,u.y,z,3,.65,d.col,.004)}return}
   addSpill(x,z,Math.max(v,.00003),d.col);if(!d.tiny){tableU.uRip.value.set(x,z,Math.max(.12,tableU.uRip.value.z));splash(x,.004,z,4,.75,d.col,.0045)}}
 function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragStep(dt);
-  const p=carry.pot,k=carry.ket;pose(pot,p,POT0,YAW0,TIP,TDIR,1.1);pose(ket,k,KET0,KYAW0,KTIP,KDIR,1.5);
+  const p=carry.pot,k=carry.ket;pose(pot,p,POT0,YAW0,TIP,TDIR,1.1);pose(ket,k,KET0,KYAW0,KTIP,KDIR,1.5);hamStep(dt);if(breaks[0].shake>0&&!still){pot.rotateZ(Math.sin(now*64)*breaks[0].shake**2*.012);pot.updateMatrixWorld(true)}
   potU.uInv.value.copy(pot.matrixWorld).invert();level=levelFor(S.vol);
   waterU.uLevel.value=level;const wet=S.vol>.002;waterBody.visible=waterSp.visible=waterTop.visible=wet;waterTop.position.set(pot.position.x+.15,level,pot.position.z);
   /* lid */
-  {const on=pot.localToWorld(LIDON.clone()),off=LIDOFF;lid.position.lerpVectors(on,off,ease(clamp(lidK*1.3-.3,0,1))).y+=Math.sin(Math.PI*Math.pow(lidK,.6))*.75;lid.quaternion.copy(pot.quaternion).slerp(new T.Quaternion(),lidK)}
+  if(!tPot.gone){const on=pot.localToWorld(LIDON.clone()),off=LIDOFF;lid.position.lerpVectors(on,off,ease(clamp(lidK*1.3-.3,0,1))).y+=Math.sin(Math.PI*Math.pow(lidK,.6))*.75;lid.quaternion.copy(pot.quaternion).slerp(new T.Quaternion(),lidK)}
   /* brewing */
   placeBag();const under=S.vol>.05&&inPotNow()&&level>bag.position.y+.03,cupI=drag?.t!==tBag&&S.bag.k==='cup'&&bagMix>=1&&S.cups[S.bag.i]>.008?S.bag.i:-1,soak=under||cupI>=0;S.wet=clamp(S.wet+(soak?dt*.35:0),0,1);
   if(cupI>=0)S.cupS[cupI]+=(1-S.cupS[cupI])*dt*.11;
@@ -1132,8 +1288,8 @@ function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragS
   if(S.lumps.some(l=>l[3]<=.04))S.lumps=S.lumps.filter(l=>l[3]>.04);
   spread(dt);if(wetDirty){wetDirty=false;drawWet()}
   /* light on the table */
-  tableU.uPot.value.copy(pot.position);tableU.uFill.value=clamp(S.vol/.35,0,1);{const s=S.strength*.8+pl.value*.15;tableU.uTint.value.setRGB(...sg.toArray().map(v=>Math.exp(-v*s*.75)))}
-  blob(7,pot.position.x,pot.position.z,.62,.25/(1+pot.position.y*6));blob(8,ket.position.x,ket.position.z,.66,.7/(1+ket.position.y*7));blob(9,lid.position.x,lid.position.z,.4,.35*lidK/(1+Math.max(0,lid.position.y-.1)*8));
+  tableU.uPot.value.copy(pot.position);if(tPot.gone)tableU.uPot.value.x=99;tableU.uFill.value=clamp(S.vol/.35,0,1);{const s=S.strength*.8+pl.value*.15;tableU.uTint.value.setRGB(...sg.toArray().map(v=>Math.exp(-v*s*.75)))}
+  blob(7,pot.position.x,pot.position.z,.62,tPot.gone?0:.25/(1+pot.position.y*6));blob(8,ket.position.x,ket.position.z,.66,.7/(1+ket.position.y*7));blob(9,lid.position.x,lid.position.z,.4,.35*lidK/(1+Math.max(0,lid.position.y-.1)*8));
   /* steam */
   const hot=S.vol>.05?1:0,put=(i,x,y,z,w,h,a)=>{const s=steams[i];s.u.uA.value+=((still?0:a)-s.u.uA.value)*Math.min(1,dt*1.5);s.m.visible=s.u.uA.value>.004;s.m.position.set(x,y,z);s.m.scale.set(w,h,1);s.m.rotation.y=Math.atan2(cam.position.x-x,cam.position.z-z)};
   cups.forEach((c,i)=>put(i,c.x+c.c.position.x,c.g.position.y+c.c.position.y+.33,c.z+c.c.position.z,.5,.85,S.cups[i]>.03?.34:0));
@@ -1143,7 +1299,7 @@ let last=performance.now(),acc=0,n=0,su=0;
 const frame=t=>{if(gone)return;const dt=Math.min(.05,(t-last)/1000);if(document.visibilityState==='visible'){acc+=Math.min(200,t-last);if(++n===50){const ms=acc/n;if(ms>40&&dpr>1){dpr=Math.max(1,dpr*.75);size()}acc=n=0}}last=t;
   step(dt);if((su+=dt)>.2){su=0;status()}orbit.update();fx.render()};
 step(.001);status();ui();$('bar').hidden=false;$('tip').hidden=false;
-self.tea={S,step,cups,spoons,pick,stirUp,drip,addSugar,pourInto,fillCup,setHold:v=>hold=v,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();fx.render()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
+self.tea={S,step,ham,hamSet,breaks,chipL,cups,spoons,pick,stirUp,drip,addSugar,pourInto,fillCup,setHold:v=>hold=v,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();fx.render()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
 R.setAnimationLoop(t=>{frame(t);self.tea.frames++});
 }catch(e){console.error(e);say('This scene needs WebGL 2, which did not start here. Try a recent browser with graphics acceleration on.')}
 };
