@@ -94,6 +94,11 @@ const R=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'}
 R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap;
 R.toneMapping=T.ACESFilmicToneMapping; R.toneMappingExposure=.92;
 document.body.prepend(R.domElement);
+R.shadowMap.autoUpdate=false;                                         // see frame(): only when something has moved
+/* Behind clear water three.js draws the whole scene once more, into a target of its own. Only the part round the teapot is ever looked at, so only that is drawn, a little coarser. (three r170 has no setting for this.) */
+const behind={x:0,y:0,z:1,w:1,scale:.75};                             // the part, in shares of the screen: left, bottom, width, height
+{const P=T.WebGLRenderTarget.prototype,set=P.setSize;P.setSize=function(w,h,d){if(!(this.samples===4&&this.texture.generateMipmaps))return set.call(this,w,h,d);
+  w=Math.ceil(w*behind.scale);h=Math.ceil(h*behind.scale);set.call(this,w,h,d);this.scissor.set(Math.floor(behind.x*w),Math.floor(behind.y*h),Math.ceil(behind.z*w),Math.ceil(behind.w*h));this.scissorTest=true}}
 R.domElement.setAttribute('role','img'); R.domElement.setAttribute('aria-label','3D scene: glass teapot, four porcelain cups, a copper kettle, a pyramid tea bag and four gold teaspoons. Drag an object to move it, or anywhere else to look around.');
 const scene=new T.Scene(), cam=new T.PerspectiveCamera(22,1,.1,60);
 const orbit=new OrbitControls(cam,R.domElement);
@@ -231,7 +236,7 @@ const blob=(i,x,z,r,w)=>tableU.uB.value[i].set(x,z,r,w);
 /* ---------- cracks ---------- */
 /* uVs: the middles of the cells a thing breaks into; uHp, uHn: where it was hit, how far the cracks have run from there, and which way that spot faces; uAll: 1 when they run all through it */
 const NV=28,NH=6,SUBS=512,subD=new Float32Array(SUBS*8*4),subT=Object.assign(new T.DataTexture(subD,8,SUBS,T.RGBAFormat,T.FloatType),{needsUpdate:true}),broke={};      // subT: a row of up to eight cells for each piece broken again; broke: what is in pieces, by name
-const crackU=()=>({uSub:{value:subT},uVs:{value:Array.from({length:NV},()=>V(0,0,0))},uVn:{value:0},uHp:{value:Array.from({length:NH},()=>new T.Vector4())},uHn:{value:Array.from({length:NH},()=>V(0,1,0))},uHc:{value:0},uAll:{value:0}});
+const crackU=()=>Object.defineProperty({uSub:{value:subT},uVs:{value:Array.from({length:NV},()=>V(0,0,0))},uVn:{value:0},uHp:{value:Array.from({length:NH},()=>new T.Vector4())},uHn:{value:Array.from({length:NH},()=>V(0,1,0))},uHc:{value:0},uAll:{value:0}},'mats',{writable:true});
 const TRIM='if(abs(ck.w-vC.x)>.5)discard;ck.z=own(vL,vC,ck.z);if(ck.z<0.)discard;';
 const CRACK=`uniform highp sampler2D uSub;uniform vec3 uVs[${NV}],uHn[${NH}];uniform vec4 uHp[${NH}];uniform int uVn,uHc;uniform float uAll;
  /* how far p is from the edge of its cell, and which cell; the noise makes the edges ragged */
@@ -260,6 +265,10 @@ const clay=(m,u,shard)=>{if(shard===true)m.side=T.DoubleSide;return patch(m,'cla
    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.9,raw);').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-raw;')
    .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-raw;\n#endif')})};
 
+/* Until the hammer is found nothing needs the crack shaders. crk() and glz() draw a thing without them and note how to swap them in. */
+const later=[],crk=(g,m,u)=>{const x=mesh(g,m);later.push(()=>{u.mats??=new Map();if(!u.mats.has(m))u.mats.set(m,clay(m.clone(),u,false));return[x,u.mats.get(m)]});return x};
+const glz=(g,a,u,order)=>{const x=mesh(g,glassMat(a),{cast:false,recv:false,order});later.push(()=>[x,glassMat({...a,crack:u})]);return x};
+
 /* ---------- materials ---------- */
 const gold=new T.MeshStandardMaterial({color:'#d9a441',metalness:1,roughness:.2});
 const walnut=patch(new T.MeshPhysicalMaterial({map:knobC,roughnessMap:knobH,bumpMap:knobH,bumpScale:.6,roughness:.9,clearcoat:.25,clearcoatRoughness:.35}),'walnut',{},toLin);
@@ -282,7 +291,7 @@ const glassMat=({key='shell',base=.03,edge=.5,bend=0,tint=[.86,.94,.9],side=T.Fr
    gl_FragColor=vec4(lit,al);`).replace('#include <premultiplied_alpha_fragment>','')});
 
 /* ---------- teapot ---------- */
-const inner=smooth([[0,.045],[.3,.045],[.46,.075],[.565,.17],[.615,.32],[.61,.47],[.55,.63],[.45,.76],[.365,.85],[.325,.92],[.32,.98],[.335,1.03]],110);
+const inner=smooth([[0,.045],[.3,.045],[.46,.075],[.565,.17],[.615,.32],[.61,.47],[.55,.63],[.45,.76],[.365,.85],[.325,.92],[.32,.98],[.335,1.03]],70);
 const Y0=.045,Y1=1.03,NR=48,prof=Array.from({length:NR},(_,i)=>{const y=lerp(Y0,Y1,i/(NR-1));let k=inner.findIndex(p=>p.y>=y&&p.x>.2);if(k<1)k=inner.length-1;const a=inner[k-1],b=inner[k];return b.y-a.y>1e-5?lerp(a.x,b.x,clamp((y-a.y)/(b.y-a.y),0,1)):b.x});
 const rAt=y=>{if(y<Y0||y>Y1)return-1;const f=(y-Y0)/(Y1-Y0)*(NR-1),i=Math.min(NR-2,f|0);return lerp(prof[i],prof[i+1],f-i)};
 const spoutPts=[[.5,.27],[.68,.3],[.83,.43],[.92,.64],[1.01,.84],[1.14,.95]], spoutR=t=>.05+.085*Math.pow(1-t,1.7)+.006*Math.pow(t,8), WALL=.013;
@@ -298,23 +307,22 @@ const pot=new T.Group(),potCk=crackU(),potParts=[];scene.add(pot);
 {
   const outer=inner.map((p,i)=>{const a=inner[Math.max(0,i-1)],b=inner[Math.min(inner.length-1,i+1)],l=Math.hypot(b.x-a.x,b.y-a.y);return new T.Vector2(Math.max(0,p.x+(b.y-a.y)/l*.022),p.y-(b.x-a.x)/l*.026)});
   const lip=[[.356,1.045],[.35,1.056],[.34,1.052]].map(p=>new T.Vector2(...p));
-  const shell=lathe([...outer,...lip,...[...inner].reverse()],128);
-  const back=o=>mesh(o,glassMat({side:T.BackSide,edge:.35,crack:potCk}),{cast:false,recv:false,order:1}),front=o=>mesh(o,glassMat({edge:.6,crack:potCk}),{cast:false,recv:false,order:6});
-  pot.add(back(shell),front(shell));
-  const cut='if(bodyIn(vL)>-.012)discard;',o={cut,uniforms:potU,crack:potCk};
+  const shell=lathe([...outer,...lip,...[...inner].reverse()],96);
+  pot.add(glz(shell,{side:T.BackSide,edge:.35},potCk,1),glz(shell,{edge:.6},potCk,6));
+  const cut='if(bodyIn(vL)>-.012)discard;',o={cut,uniforms:potU};
   const inG=sweep(spoutPts,t=>spoutR(t)-WALL,{cap:false,m:32});
-  for(const g of [spoutG,inG])pot.add(mesh(g,glassMat({key:'cut',side:T.BackSide,edge:.4,...o}),{cast:false,recv:false,order:1}),mesh(g,glassMat({key:'cut',edge:.75,base:.05,...o}),{cast:false,recv:false,order:6}));
+  for(const g of [spoutG,inG])pot.add(glz(g,{key:'cut',side:T.BackSide,edge:.4,...o},potCk,1),glz(g,{key:'cut',edge:.75,base:.05,...o},potCk,6));
   const tipRing=mesh(new T.TorusGeometry(spoutR(1)-WALL/2,WALL/1.7,12,40),glassMat({key:'solid',base:.3,edge:.7,bend:.8}),{cast:false,recv:false,order:7});
   tipRing.position.copy(TIP);tipRing.quaternion.setFromUnitVectors(V(0,0,1),TDIR);pot.add(tipRing);
   const handle=sweep([[-.5,.69],[-.66,.8],[-.86,.84],[-1.02,.74],[-1.05,.55],[-.97,.37],[-.8,.25],[-.57,.22]],t=>.041+.022*Math.pow(Math.abs(2*t-1),6),{q:()=>1.15,m:28});
-  pot.add(mesh(handle,glassMat({key:'cut',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,edge:.5,bend:1,crack:potCk}),{cast:false,recv:false,order:7}));
+  pot.add(glz(handle,{key:'han',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,edge:.5,bend:1},potCk,7));
   tipRing.updateMatrix();potParts.push([shell,'shell'],[spoutG,'cut'],[inG,'cut'],[handle,'han'],[tipRing.geometry.clone().applyMatrix4(tipRing.matrix),'ring']);
 }
 const POT0=V(-.12,.06,0), YAW0=-.3;
 /* lid */
 const lid=new T.Group(),lidCk=crackU();scene.add(lid);
 {
-  const g=lathe(smooth([[0,.135],[.12,.128],[.24,.095],[.33,.04],[.372,.018],[.375,.004],[.35,-.002],[.298,.002],[.294,-.075],[.283,-.08],[.276,-.07],[.274,.012],[.2,.085],[.1,.11],[0,.115]].reverse(),90),96);
+  const g=lathe(smooth([[0,.135],[.12,.128],[.24,.095],[.33,.04],[.372,.018],[.375,.004],[.35,-.002],[.298,.002],[.294,-.075],[.283,-.08],[.276,-.07],[.274,.012],[.2,.085],[.1,.11],[0,.115]].reverse(),56),80);
   lid.add(mesh(g,glassMat({side:T.BackSide,edge:.35}),{cast:false,recv:false,order:8}),mesh(g,glassMat({edge:.62,base:.04}),{cast:false,recv:false,order:9}));
   const k=mesh(lathe(smooth([[0,.29],[.045,.285],[.075,.255],[.078,.225],[.055,.185],[.036,.165],[.04,.15],[.048,.142],[0,.14]].reverse(),40),48),walnut);lid.add(k);
   const c=mesh(lathe(smooth([[0,.146],[.05,.146],[.056,.138],[.05,.128],[0,.128]].reverse(),16),48),gold);lid.add(c);
@@ -356,8 +364,11 @@ const pts=[];let VTOT;{const box=[-.63,1.2,Y0,1.03,-.63,.63];let hit=0;const N=6
     if(!ok&&p.x>.3)for(let k=0;k<NS-1&&!ok;k++){const a=spSeg[k],b=spSeg[k+1],dx=b.x-a.x,dy=b.y-a.y,h=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy),0,1);ok=Math.hypot(p.x-a.x-dx*h,p.y-a.y-dy*h,p.z)<lerp(a.w,b.w,h)}
     if(ok){hit++;if(hit%4===0)pts.push(p)}}
   VTOT=hit/N*(box[1]-box[0])*(box[3]-box[2])*(box[5]-box[4])}
-const hs=new Float32Array(pts.length);
-function levelFor(vol){const m=pot.matrixWorld.elements;let lo=1e9,hi=-1e9;
+const hs=new Float32Array(pts.length),was=new Float64Array(5);
+/* the same pot, held the same way, with as much in it, is as full as before */
+function levelFor(vol){const m=pot.matrixWorld.elements,now=[vol,m[1],m[5],m[9],m[13]];if(now.every((v,i)=>v===was[i]))return levelWas;was.set(now);return levelWas=levelOf(vol,m)}
+let levelWas=0;
+function levelOf(vol,m){let lo=1e9,hi=-1e9;
   for(let i=0;i<pts.length;i++){const p=pts[i],h=m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13];hs[i]=h;if(h<lo)lo=h;if(h>hi)hi=h}
   if(vol<=1e-4)return lo-.05;const want=vol/VTOT*pts.length,w=.012;
   for(let k=0;k<13;k++){const mid=(lo+hi)/2;let c=0;for(let i=0;i<hs.length;i++){const d=(mid-hs[i])/w+.5;c+=d>=1?1:d<=0?0:d}if(c<want)lo=mid;else hi=mid}return(lo+hi)/2}
@@ -384,18 +395,18 @@ const sprig=(W,H,reps,amp)=>canvas(W,H,(g,w,h)=>{
 });
 const porc=map=>new T.MeshPhysicalMaterial({color:map?'#fff':'#fbf8f1',map:map||null,roughness:.16,clearcoat:1,clearcoatRoughness:.03,ior:1.54,envMapIntensity:1});
 const plain=porc(),texC=sprig(2048,512,2,.1),texS=sprig(4096,512,5,.1);
-const cupIn=smooth([[0,.05],[.12,.054],[.2,.076],[.272,.135],[.322,.23],[.345,.33],[.362,.44]],50);
-const cupG={out:lathe(smooth([[.186,.012],[.19,.034],[.25,.078],[.31,.16],[.345,.26],[.362,.36],[.376,.442]],60),96),
+const cupIn=smooth([[0,.05],[.12,.054],[.2,.076],[.272,.135],[.322,.23],[.345,.33],[.362,.44]],36);
+const cupG={out:lathe(smooth([[.186,.012],[.19,.034],[.25,.078],[.31,.16],[.345,.26],[.362,.36],[.376,.442]],36),96),
   foot:lathe(smooth([[0,.03],[.15,.028],[.163,.004],[.175,0],[.186,.006],[.187,.014]],30),64),
   inn:lathe([...cupIn].reverse(),96),rim:new T.TorusGeometry(.369,.0078,10,96).rotateX(Math.PI/2).translate(0,.445,0),
   han:sweep([[.364,.366],[.415,.402],[.5,.385],[.53,.3],[.49,.205],[.4,.14],[.287,.118]],t=>.02+.008*Math.pow(Math.abs(2*t-1),5),{q:t=>1.35,m:18,cap:false}),
-  sUnder:lathe(smooth([[0,.018],[.19,.018],[.2,.002],[.225,0],[.238,.012],[.41,.046],[.565,.1]],50),96),
-  sTop:lathe(smooth([[.565,.113],[.5,.088],[.42,.066],[.3,.047]],40),96),sMid:lathe(smooth([[.3,.047],[.25,.038],[.23,.031],[.1,.031],[0,.031]],24),96),
+  sUnder:lathe(smooth([[0,.018],[.19,.018],[.2,.002],[.225,0],[.238,.012],[.41,.046],[.565,.1]],30),96),
+  sTop:lathe(smooth([[.565,.113],[.5,.088],[.42,.066],[.3,.047]],24),96),sMid:lathe(smooth([[.3,.047],[.25,.038],[.23,.031],[.1,.031],[0,.031]],16),96),
   sRim:new T.TorusGeometry(.566,.0078,10,96).rotateX(Math.PI/2).translate(0,.107,0)};
 /* inner lathes run downward, so they face up and in; flip the sprig strip the right way round */
-const saucer=(to,ck)=>{const bare=clay(porc(),ck,false);to.add(mesh(cupG.sUnder,bare),mesh(cupG.sTop,clay(porc(texS),ck,false)),mesh(cupG.sMid,bare),mesh(cupG.sRim,clay(gold.clone(),ck,false)))};
+const mC=porc(texC),mS=porc(texS),saucer=(to,ck)=>to.add(crk(cupG.sUnder,plain,ck),crk(cupG.sTop,mS,ck),crk(cupG.sMid,plain,ck),crk(cupG.sRim,gold,ck));
 /* the pot's stand: white, so the tea glows against it */
-const stand=new T.Group(),standCk=crackU();stand.add(mesh(lathe(smooth([[0,.06],[.55,.06],[.66,.06],[.685,.052],[.69,.03],[.685,.008],[.66,0],[0,0]].reverse(),60),96),clay(porc(),standCk,false)),mesh(new T.TorusGeometry(.682,.0085,10,120).rotateX(Math.PI/2).translate(0,.05,0),clay(gold.clone(),standCk,false)));scene.add(stand);
+const stand=new T.Group(),standCk=crackU();stand.add(crk(lathe(smooth([[0,.06],[.55,.06],[.66,.06],[.685,.052],[.69,.03],[.685,.008],[.66,0],[0,0]].reverse(),60),96),plain,standCk),crk(new T.TorusGeometry(.682,.0085,10,120).rotateX(Math.PI/2).translate(0,.05,0),gold,standCk));scene.add(stand);
 /* teaspoon: the middle of its bowl at 0, the tip toward +x, the handle toward -x, hollow side up.
    Width, half thickness and height of its middle line at x; the bowl is an egg, a little fuller toward the handle. */
 const SPB=[.152,.1,.043],SPE=.85,spoonY=x=>.055*ss(-x,.1,.38)-.045*Math.pow(Math.max(0,-x-.38)/.47,2)+(x>0?.007*(x/SPB[0])**2:0),spoonT=x=>x>-.12?lerp(.0055,.0135,ss(-x,.08,.2)):lerp(lerp(.0055,.0135,ss(-x,.08,.2)),.0078,ss(-x,.25,.8));
@@ -412,7 +423,7 @@ const cupAt=v=>{let i=1;while(i<cupIn.length-1&&cupVol[i]<v)i++;const k=clamp((v
 const CH=.046,CDIM=`vec3(${CH}*(.45+.55*k)*(1.+.9*m*k),${CH}*max(.06,k*(1.-.25*m)),${CH}*(.45+.55*k)*(1.+.9*m*k))`,cubeDim=k=>{const m=1-k;return[CH*(.45+.55*k)*(1+.9*m*k),CH*Math.max(.06,k*(1-.25*m))]};
 CUPS.forEach(([x,z,a],i)=>{const g=new T.Group();g.position.set(x,0,z);
   const c=new T.Group();c.position.y=.031;c.rotation.y=a;
-  const ck=crackU(),bare=clay(porc(),ck,false);c.add(mesh(cupG.out,clay(porc(texC),ck,false)),mesh(cupG.foot,bare),mesh(cupG.inn,bare),mesh(cupG.rim,clay(gold.clone(),ck,false)),mesh(cupG.han,bare));
+  const ck=crackU();c.add(crk(cupG.out,mC,ck),crk(cupG.foot,plain,ck),crk(cupG.inn,plain,ck),crk(cupG.rim,gold,ck),crk(cupG.han,plain,ck));
   const u={uSig:waterU.uSig,uT,uS:{value:0},uH:{value:0},uRp:{value:0},uRc:{value:new T.Vector2()},uFoam:{value:0},uDome:{value:0},uR:{value:.3},uY:{value:.3},uCam:{value:V(0,0,0)},uNb:{value:0},uCb:{value:Array.from({length:5},()=>new T.Vector4())},uCa:{value:[0,0,0,0,0]},uSw:{value:new T.Vector4()},uTop:{value:1},uAng:{value:0},uYaw:{value:a},uSpOn:{value:0},uSpM:{value:new T.Matrix4()}};
   const tea=mesh(new T.RingGeometry(0,1,72,10).rotateX(-Math.PI/2),patch(new T.MeshPhysicalMaterial({color:'#fbf8f1',roughness:.015,ior:1.33,specularIntensity:1.3}),'cuptea',u,s=>{
     s.vertexShader=s.vertexShader.replace('void main() {',`varying vec3 vL;varying float vH;uniform float uDome,uTop;uniform vec4 uSw;void main(){`).replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -483,7 +494,7 @@ const sugarM=sugarMat(),cubeG=(()=>{const g=new T.BoxGeometry(2,2,2,12,12,12),p=
   for(let i=0;i<p.count;i++){const v=[p.getX(i),p.getY(i),p.getZ(i)].map(t=>CH*Math.sin(t*Math.PI/2)),c=v.map(t=>clamp(t,-inn,inn)),d=v.map((t,k)=>t-c[k]),l=Math.hypot(...d),n=h(...v.map(t=>Math.round(t*260)/260)),      // points crowd toward the rounded, worn edges
       k=e*(1-.2*n*(d.filter(t=>Math.abs(t)>1e-5).length>1?2.4:.5))/l;p.setXYZ(i,...c.map((t,a)=>t+d[a]*k));q.setXYZ(i,...d.map(t=>t/l))}return g})();
 const cube=(to,x=0,y=0,z=0,ry=0,rx=0,mat=sugarM)=>{const m=mesh(cubeG,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,0);to.add(m);return m};
-const sugS=new T.Group(),sugCk=crackU();sugarB.add(sugS);sugS.add(mesh(lathe(smooth([[0,.02],[.12,.018],[.135,0],[.155,.002],[.165,.025],[.235,.07],[.275,.15],[.284,.2],[.27,.204],[.254,.165],[.21,.085],[.13,.045],[0,.04]],60),72),clay(porc(),sugCk,false)),mesh(new T.TorusGeometry(.277,.0075,10,80).rotateX(Math.PI/2).translate(0,.203,0),clay(gold.clone(),sugCk,false)));
+const sugS=new T.Group(),sugCk=crackU();sugarB.add(sugS);sugS.add(crk(lathe(smooth([[0,.02],[.12,.018],[.135,0],[.155,.002],[.165,.025],[.235,.07],[.275,.15],[.284,.2],[.27,.204],[.254,.165],[.21,.085],[.13,.045],[0,.04]],60),72),plain,sugCk),crk(new T.TorusGeometry(.277,.0075,10,80).rotateX(Math.PI/2).translate(0,.203,0),gold,sugCk));
 const stock=[];                                                     // the cubes in the bowl, bottom layer first
 for(const [n,r,y] of [[6,.128,.108],[4,.073,.198],[2,.052,.29]])for(let i=0;i<n;i++){const a=i/n*6.283+y*20;stock.push(cube(sugarB,Math.cos(a)*r+(rnd()-.5)*.008,y+rnd()*.006,Math.sin(a)*r+(rnd()-.5)*.008,-a+(rnd()-.5)*.35,(rnd()-.5)*.14))}
 const fly=cube(scene);fly.visible=false;                               // the cube that is in the air
@@ -507,7 +518,7 @@ function bead(pl,x,z,r,col){const k=bn=(bn+1)%NBD,b=beads[k];Object.assign(b,{li
 const teaTint=s=>TEAS[S.tea].sigma.map(v=>.95*Math.exp(-v*s*.34));
 
 /* ---------- tea leaves ---------- */
-const leafG=k=>{const n=12,m=4,pos=[],idx=[],q=[.9,1.7,2.6][k],tw=[2.2,1.1,3.4][k];
+const leafG=k=>{const n=8,m=3,pos=[],idx=[],q=[.9,1.7,2.6][k],tw=[2.2,1.1,3.4][k];
   for(let i=0;i<=n;i++){const t=i/n,w=.17*Math.pow(Math.sin(Math.PI*clamp(t*.96+.02,0,1)),.7)*(1+.25*Math.sin(t*19+k)),bend=q*(t-.5);
     for(let j=0;j<=m;j++){const v=(j/m-.5)*2,a=v*1.7+tw*t,r=w*.62;pos.push(Math.sin(bend)/q+Math.sin(t*9+k)*.02,(1-Math.cos(bend))/q+Math.sin(a)*r,Math.cos(a)*r+Math.sin(t*6)*.05)}}
   for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=i*(m+1)+j,b=a+m+1;idx.push(a,a+1,b,b,a+1,b+1)}
@@ -518,7 +529,7 @@ const leaves=(n,parent,place)=>LG.map((g,k)=>{const im=new T.InstancedMesh(g,lea
 const tintLeaves=()=>{mound.color.set(TEAS[S.tea].leaf[2]).multiplyScalar(.6);leafSets.forEach(({im,it})=>{it.forEach((o,i)=>im.setColorAt(i,new T.Color(TEAS[S.tea].leaf[o.c]).multiplyScalar(o.l)));im.instanceColor.needsUpdate=true})};
 /* a bowl of loose leaves, and a few that got away */
 let mound,heapM,spillLeaves;const BOWL=[-1.95,1.42],bowl=new T.Group(),bowlS=new T.Group(),bowlCk=crackU(),celadon=()=>{const m=porc();m.color.set('#9db8a6');m.roughness=.25;return m};{const b=bowl;b.add(bowlS);
-  bowlS.add(mesh(lathe(smooth([[0,.02],[.14,.018],[.155,0],[.175,.002],[.18,.025],[.29,.09],[.36,.2],[.378,.235],[.366,.238],[.345,.2],[.27,.1],[.16,.05],[0,.04]],80),80),clay(celadon(),bowlCk,false)));scene.add(b);
+  bowlS.add(crk(lathe(smooth([[0,.02],[.14,.018],[.155,0],[.175,.002],[.18,.025],[.29,.09],[.36,.2],[.378,.235],[.366,.238],[.345,.2],[.27,.1],[.16,.05],[0,.04]],80),80),celadon(),bowlCk));scene.add(b);
   const heap=r=>.165+.10*Math.cos(Math.min(1,r/.33)*1.45);
   mound=new T.MeshStandardMaterial({roughness:.95});b.add(heapM=mesh(lathe(Array.from({length:20},(_,i)=>{const r=.325*(1-i/19);return new T.Vector2(r,heap(r)-.012)}),48),mound));
   const inBowl=leaves(330,b,o=>{const r=.305*Math.sqrt(rnd()),a=rnd()*6.283;o.e.x=(rnd()-.5)*1.1;o.e.z=(rnd()-.5)*1.1;o.s*=1.15;o.p=V(Math.cos(a)*r,heap(r)+rnd()*.014,Math.sin(a)*r)});
@@ -576,7 +587,7 @@ const poseHeld=(p,lean=new T.Quaternion(),hand=0)=>{const h=p.y+BH+.02,H=Math.ma
 const poseCup=(i,a)=>{const c=cups[i].c;c.updateWorldMatrix(true,false);const L=(s,y)=>c.localToWorld(V(Math.cos(a)*s,y,Math.sin(a)*s)),q=c.getWorldQuaternion(new T.Quaternion());
   return{bag:L(-.012,.15),q:q.clone().multiply(Q(.04,a,0)),r:[[0,.562],[.13,.552],[.26,.506],[.345,.47],[.372,.4635],[.391,.449],[.397,.42],[.4,.392]].map(p=>L(...p)),t:q.multiply(Q(0,Math.PI/2-a,0)).multiply(Q(-.05,0,.04))}};
 const poseFor=h=>h.k==='pot'?poseB():h.k==='cup'?poseCup(h.i,h.a):h.k==='dish'?poseRest(DISH.x,DISH.y,DISH.z,h.a):poseRest(h.x,0,h.z,h.a),homePose=()=>poseFor(S.bag);
-let bagA=homePose,bagB=homePose,bagMix=1,bagUp=0,bagNow=null,trip=null;       // the bag is always somewhere between two poses, or on a trip through several
+let strAt=[],bagA=homePose,bagB=homePose,bagMix=1,bagUp=0,bagNow=null,trip=null;       // the bag is always somewhere between two poses, or on a trip through several
 const hump=(k,u)=>{const rise=Math.sin(k*Math.PI);return(u>.8?ease(Math.min(1,rise*1.6)):rise)*u};
 /* Near the pot, a point of the string stays on its side of the glass: in, or out over the rim. */
 const sideOf=p=>{const l=pot.worldToLocal(p.clone());return Math.hypot(l.x,l.z)>.335};
@@ -590,7 +601,7 @@ const tripPose=()=>{const {from,legs,t}=trip;let P={bag:from.bag.clone(),q:from.
 const placeBag=()=>{let P=trip?tripPose():bagB();if(!trip&&bagMix<1){const A=bagA(),k=bagMix,rise=Math.sin(k*Math.PI),up=(bagUp>.8?ease(Math.min(1,rise*1.6)):rise)*bagUp,mid=(a,b)=>{const v=a.clone().lerp(b,k);v.y+=up;return v};
     P={bag:mid(A.bag,P.bag),q:A.q.clone().slerp(P.q,k),r:A.r.map((p,i)=>mid(p,P.r[i])),t:A.t.clone().slerp(P.t,k)}}
   P.r[0]=V(0,BH+.02,0).applyQuaternion(P.q).add(P.bag);bagNow=P;bag.position.copy(P.bag);bag.quaternion.copy(P.q);
-  str.geometry.dispose();str.geometry=new T.TubeGeometry(new T.CatmullRomCurve3(P.r,false,'centripetal'),70,.0055,6);
+  if(strAt.length&&P.r.every((p,i)=>p.distanceToSquared(strAt[i])<1e-10)){tag.position.copy(P.r[7]);tag.quaternion.copy(P.t);return}strAt=P.r.map(p=>p.clone());str.geometry.dispose();str.geometry=new T.TubeGeometry(new T.CatmullRomCurve3(P.r,false,'centripetal'),70,.0055,6);
   tag.position.copy(P.r[7]);tag.quaternion.copy(P.t)};
 const bagTo=(d,pose,up=0)=>{const from=bagNow;bagA=()=>from;bagB=pose;bagMix=0;bagUp=up;return tween(d,k=>bagMix=ease(k))};
 const timed=legs=>{let T=0;const o=legs.map((L,j)=>j<legs.length-1?Math.min(.2,.2*L.d,.2*legs[j+1].d):0);legs.forEach((L,j)=>{L.s=T-(j?o[j-1]:0);T+=L.d;L.e=T+o[j]});return T};
@@ -740,7 +751,7 @@ const detour=(a,b,t,near=1.95)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)
 const stands=(q,yaw,r)=>({x:q.x-Math.cos(yaw)*r,z:q.z+Math.sin(yaw)*r}),others=(q,r)=>cups.filter(c=>c!==q).map(c=>[c.x,c.z,r]);
 
 /* ---------- time, sequences ---------- */
-let busy=false,now=0;const jobs=new Set();
+let busy=false,flying=false,now=0;const jobs=new Set();
 const tween=(d,f)=>new Promise(res=>{const j={t:0,step(dt){j.t=Math.min(1,j.t+dt/d);f(j.t);if(j.t>=1){jobs.delete(j);res()}}};jobs.add(j)});
 const until=f=>new Promise(res=>{const j={step(dt){if(f(dt)){jobs.delete(j);res()}}};jobs.add(j)});
 const lidSpot=()=>{const o=circles();let gap=-9;for(let i=0;i<48;i++){const a=-1.19+(i%2?-1:1)*Math.ceil((i%24)/2)*Math.PI/12,d=i<24?1.45:1.8,x=POT0.x+Math.cos(a)*d,z=POT0.z+Math.sin(a)*d,[ax,az]=inArea(x,z),g=Math.min(.02,...o.map(c=>Math.hypot(x-c[0],z-c[1])-c[2]-.38))-Math.hypot(x-ax,z-az);if(g>gap+.001){gap=g;LIDOFF.set(x,.085,z)}}};
@@ -1263,11 +1274,13 @@ function meet({B,bit,ket,p,n}){if(ham.hush)return;cups.forEach(q=>q.rip=Math.max
   if(ket){SND.clang(p);note='Clang! The kettle is copper. It will outlive us all.';return}
   if(B){if(!B.gone&&!B.brk)blow(B,p,n);else SND.knock(p,.6);return}crush(p,bit)}
 const hamSet=v=>{if(ham.on===v||v&&(drag||wait))return;ham.on=v;ham.sw=null;$('ham').hidden=!v;document.querySelector('#bar fieldset').hidden=v;$('tip').hidden=true;R.domElement.style.cursor=v?'crosshair':'';note=v?'You found the toffee hammer. Only the kettle can take it.':'';
-  if(v){soundOn();hamTo({p:V(.75,.75,1.1),n:V(0,1,0)});ham.at.copy(ham.to);ham.q.copy(ham.qt);if(!ham.warm)warmUp()}status()};
-/* draw one speck of each kind of broken piece, so that the first smash does not wait for its shaders */
-const warmUp=()=>{ham.warm=true;const s=new T.Skeleton([new T.Bone()],[new T.Matrix4()]),g=new T.BufferGeometry(),z=(k,n,C=Float32Array)=>g.setAttribute(k,new T.BufferAttribute(new C(3*n),n));z('position',3);z('normal',3);z('uv',2);z('aC',3);z('skinIndex',4,Uint16Array);z('skinWeight',4);g.setIndex([0,1,2]);const all=[];
-  for(const B of [breaks[0],breaks[1],theLid])for(const m of Object.values(B.mats()).flat()){const x=new T.SkinnedMesh(g,m);x.bind(s,new T.Matrix4());x.boundingSphere=new T.Sphere(V(0,0,0),1);x.frustumCulled=false;if(!B.glass){x.castShadow=x.receiveShadow=true;x.customDepthMaterial=clay(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),B.u,'depth')}scene.add(x);all.push(x)}
-  let n=0;until(()=>++n>3).then(()=>{all.forEach(x=>scene.remove(x));g.dispose();s.dispose();ham.kept=all})};      // the materials are kept, and with them the programs
+  if(v){soundOn();hamTo({p:V(.75,.75,1.1),n:V(0,1,0)});ham.at.copy(ham.to);ham.q.copy(ham.qt);warmUp()}status()};
+/* Get the shaders for cracks and for broken pieces ready, away from the picture, then swap them in; begun at the second knock, so that they are there by the first blow. */
+const warmUp=async()=>{if(ham.warm)return;ham.warm=true;const s=new T.Skeleton([new T.Bone()],[new T.Matrix4()]),g=new T.BufferGeometry(),z=(k,n,C=Float32Array)=>g.setAttribute(k,new T.BufferAttribute(new C(3*n),n));z('position',3);z('normal',3);z('uv',2);z('aC',3);z('skinIndex',4,Uint16Array);z('skinWeight',4);g.setIndex([0,1,2]);const all=new T.Group(),swap=later.map(f=>f());
+  for(const B of [breaks[0],breaks[1],theLid])for(const m of Object.values(B.mats()).flat()){const x=new T.SkinnedMesh(g,m);x.bind(s,new T.Matrix4());x.boundingSphere=new T.Sphere(V(0,0,0),1);x.frustumCulled=false;if(!B.glass){x.castShadow=x.receiveShadow=true;x.customDepthMaterial=clay(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),B.u,'depth')}all.add(x)}
+  const try_=swap.map(([x,m])=>{const y=new T.Mesh(g,m);y.receiveShadow=x.receiveShadow;y.frustumCulled=false;return y});all.add(...try_);
+  try{const to=R.getRenderTarget();R.setRenderTarget(fx.readBuffer);const ready=R.compileAsync(all,cam,scene);R.setRenderTarget(to);await Promise.race([ready,new Promise(r=>setTimeout(r,4000))])}catch{}
+  for(const [x,m] of swap)x.material=m;all.remove(...try_);scene.add(all);let n=0;until(()=>++n>3).then(()=>{scene.remove(all);g.dispose();s.dispose();ham.kept=all})};      // the materials are kept, and with them the programs
 function hamStep(dt){const a=1-Math.exp(-dt*22);
   for(const B of [...breaks,theLid]){if(B.shake!==undefined){B.shake=Math.max(0,B.shake-dt*3.2);if(B.id!=='pot')B.g.rotation.z=(still?0:Math.sin(now*70)*B.shake*B.shake)*(B.i>=0?.035:.018)}
     B.hits.forEach((h,i)=>{h.r+=(h.to-h.r)*(1-Math.exp(-dt*9));h.to+=dt*.012*Math.exp(-h.to*2);B.u.uHp.value[i%NH].w=h.r});
@@ -1280,7 +1293,7 @@ function hamStep(dt){const a=1-Math.exp(-dt*22);
   hamIn.rotation.z=-ham.up;hamIn.position.copy(HAND).sub(tmp.copy(HAND).applyQuaternion(hamIn.quaternion))}
 /* five quick knocks on the bare table; from the second one they can be heard, a little louder each time */
 let knocks=0,knockAt=0;const knock=(x,y)=>{aim(x,y);const p=onPlane(0),t=performance.now();if(!p||Math.abs(p.x)>5||p.z<-3.1||p.z>4.9){knocks=0;return}
-  knocks=t-knockAt<900?knocks+1:1;knockAt=t;cups.forEach(q=>q.rip=Math.max(q.rip,.06*knocks));if(knocks>1){soundOn();SND.knock(p,.25+knocks*.13)}if(knocks>=5){knocks=0;hamSet(true)}};
+  knocks=t-knockAt<900?knocks+1:1;knockAt=t;cups.forEach(q=>q.rip=Math.max(q.rip,.06*knocks));if(knocks>1){warmUp();soundOn();SND.knock(p,.25+knocks*.13)}if(knocks>=5){knocks=0;hamSet(true)}};
 let typed='';addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='Escape')return hamSet(false);if(e.key.length===1){typed=(typed+e.key.toLowerCase()).slice(-5);if(typed==='smash'){typed='';hamSet(true)}}});
 $('ham').onclick=()=>hamSet(false);
 
@@ -1306,7 +1319,7 @@ fx.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varyin
    for(int i=0;i<4;i++){vec4 q=texture2D(tDiffuse,u+d*(i==0?vec2(1,0):i==1?vec2(-1,0):i==2?vec2(0,1):vec2(0,-1)));if(!bad(q)){s+=q;n+=1.;}}c=n>0.?s/n:vec4(.5,.46,.4,1.);}
    gl_FragColor=vec4(clamp(c.rgb,0.,6.),1.);}`}));
 fx.addPass(bloom);fx.addPass(new OutputPass());
-const cap=()=>Math.sqrt(3.7e6/Math.max(1,innerWidth*innerHeight));      // about 3.7 megapixels, whatever the screen
+const cap=()=>Math.sqrt(2.8e6/Math.max(1,innerWidth*innerHeight));      // about 2.8 megapixels, whatever the screen
 let dpr=Math.min(devicePixelRatio,2);
 const size=()=>{const w=innerWidth,h=innerHeight,a=w/h,px=Math.min(dpr,cap());R.setPixelRatio(px);R.setSize(w,h,false);fx.setPixelRatio(px);fx.setSize(w,h);cam.aspect=a;cam.fov=clamp(22*Math.pow(1.5/Math.min(1.5,a),.95),22,54);
   cam.setViewOffset(w,h,0,h*(a<1?.05:h<560?(w>690||w>609&&h<481?.03:.1):-.005),w,h);cam.updateProjectionMatrix()};
@@ -1324,7 +1337,7 @@ function landed(d,u){const {x,z}=d.p,s=Math.max(.3,S.strength),v=d.vol??(d.tiny?
 function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragStep(dt);
   const p=carry.pot,k=carry.ket;pose(pot,p,POT0,YAW0,TIP,TDIR,1.1);pose(ket,k,KET0,KYAW0,KTIP,KDIR,1.5);hamStep(dt);if(breaks[0].shake>0&&!still){pot.rotateZ(Math.sin(now*64)*breaks[0].shake**2*.012);pot.updateMatrixWorld(true)}
   potU.uInv.value.copy(pot.matrixWorld).invert();level=levelFor(S.vol);
-  waterU.uLevel.value=level;const wet=S.vol>.002;waterBody.visible=waterSp.visible=waterTop.visible=wet;waterTop.position.set(pot.position.x+.15,level,pot.position.z);
+  waterU.uLevel.value=level;const wet=S.vol>.002;waterBody.visible=waterSp.visible=waterTop.visible=bub.visible=wet;waterTop.position.set(pot.position.x+.15,level,pot.position.z);
   /* lid */
   if(!tPot.gone){const on=pot.localToWorld(LIDON.clone()),off=LIDOFF;lid.position.lerpVectors(on,off,ease(clamp(lidK*1.3-.3,0,1))).y+=Math.sin(Math.PI*Math.pow(lidK,.6))*.75;lid.quaternion.copy(pot.quaternion).slerp(new T.Quaternion(),lidK)}
   /* brewing */
@@ -1360,15 +1373,15 @@ function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragS
   if(stream.on&&stream.land&&target!==-1){sprayAcc+=dt*(target===-2?34:20)*(.4+.6*(stream.k??1));while(sprayAcc>1){sprayAcc--;const e=stream.end;splash(e.x,e.y,e.z,1,target===-2?1.5:.95,fromPot?teaTint(S.strength):[.92,.96,.98],.0065)}
     if(target===-2)tableU.uRip.value.set(stream.end.x,stream.end.z,.22)}
   tableU.uRip.value.z*=Math.exp(-dt*2.5);
-  ds.forEach((d,i)=>{let sy=1,r=d.r;if(d.on){
+  let wetAir=flying=false;ds.forEach((d,i)=>{let sy=1,r=d.r;if(d.on){
       if(d.hang>0){d.hang-=dt;const k=clamp(1-d.hang/d.hang0,0,1);d.p.copy(d.at());r=d.r*Math.cbrt(.08+.92*k);sy=1+.45*k*k;d.p.y-=r*sy*.8;d.v.set(0,0,0)}
       else{d.v.y-=dt*14;d.p.addScaledVector(d.v,dt);const f=floorAt(d.p.x,d.p.z);sy=d.tiny?1:1+Math.min(.7,Math.abs(d.v.y)*.22);
         if(d.p.y<=f.y+.002&&d.v.y<0){d.on=false;if(d.p.y>f.y-.16)landed(d,f)}}}
-    if(d.on)M.makeScale(r/Math.sqrt(sy),r*sy,r/Math.sqrt(sy)).setPosition(d.p);else M.copy(zero);dropI.setMatrixAt(i,M)});
-  beads.forEach((b,i)=>{if(b.life>0){const pl=b.pl,q=b.d/pl.k,slope=pl.flat?0:(plateY(q+.01)-plateY(q-.01))/.02;b.life-=dt*.05;b.d=Math.max(0,b.d-dt*slope*.12*(b.r/.015));const y=pl.flat?.06:plateY(q);
+    if(d.on){wetAir=flying=true;M.makeScale(r/Math.sqrt(sy),r*sy,r/Math.sqrt(sy)).setPosition(d.p)}else M.copy(zero);dropI.setMatrixAt(i,M)});
+  beads.forEach((b,i)=>{if(b.life>0){wetAir=true;const pl=b.pl,q=b.d/pl.k,slope=pl.flat?0:(plateY(q+.01)-plateY(q-.01))/.02;b.life-=dt*.05;b.d=Math.max(0,b.d-dt*slope*.12*(b.r/.015));const y=pl.flat?.06:plateY(q);
       if(!pl.flat&&pl.pool.level>y+.002&&pl.pool.reach>q)b.life=0;const r=b.r*Math.min(1,b.life*3),x=Math.cos(b.a),z=Math.sin(b.a);
       M.compose(tmp.set(pl.x()+x*b.d,pl.y()+pl.k*y+r*.12,pl.z()+z*b.d),tilt.setFromUnitVectors(QY,tmpS.set(-x*slope,1,-z*slope).normalize()),tmpS.set(r*1.5,r*.62,r*1.5))}
-    if(!(b.life>0))M.copy(zero);dropI.setMatrixAt(ND+i,M)});dropI.instanceMatrix.needsUpdate=true;
+    if(!(b.life>0))M.copy(zero);dropI.setMatrixAt(ND+i,M)});if(dropI.visible=wetAir)dropI.instanceMatrix.needsUpdate=true;
   overStep(dt);
   /* sugar */
   stock.forEach((m,i)=>m.visible=i<S.left);
@@ -1392,11 +1405,26 @@ function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragS
   put(4,p.tip.x,p.tip.y-.02,p.tip.z,.32,.8,hot*(p.tilt<.1?.42:.1));put(5,pot.position.x,pot.position.y+.9,pot.position.z,.72,1.2,hot*lidK*.5);put(6,k.tip.x,k.tip.y,k.tip.z,.3,.7,.28);
 }
 let last=performance.now(),acc=0,n=0,su=0;
-const frame=t=>{if(gone)return;const dt=Math.min(.05,(t-last)/1000);if(document.visibilityState==='visible'){acc+=Math.min(200,t-last);if(++n===50){const ms=acc/n;if(ms>40&&dpr>1){dpr=Math.max(1,dpr*.75);size()}acc=n=0}}last=t;
-  step(dt);if((su+=dt)>.2){su=0;status()}orbit.update();fx.render()};
+/* ---------- drawing no more than there is to see ---------- */
+/* stir_(): something is going on, so draw every frame. When nothing has for a second, half as many do: only steam and the shimmer of the tea are left. */
+let lively=last,shade=0,calm_=false;const stir_=()=>lively=performance.now();for(const e of ['pointerdown','pointermove','wheel','keydown','resize'])addEventListener(e,stir_,{passive:true,capture:true});orbit.addEventListener('change',stir_);
+const movers=[pot,ket,lid,stand,dish,bowl,sugarB,bag,tag,fly,hamG,hamIn,...cups.flatMap(q=>[q.g,q.c]),...spoons.map(s=>s.m),...breaks.map(B=>B.g)],seen=new Float64Array(movers.length*8);
+/* has anything that throws a shadow moved? */
+function moved(){let m=jobs.size>0||falls.size>0||!!drag||chipsMove;movers.forEach((o,i)=>{const p=o.position,q=o.quaternion;[p.x,p.y,p.z,q.x,q.y,q.z,q.w,o.visible?1:0].forEach((v,k)=>{if(Math.abs(seen[i*8+k]-v)>1e-5){seen[i*8+k]=v;m=true}})});if(!m)everyPiece(b=>{if(!b.rest)m=true});return m}
+const corner_=V(0,0,0);
+/* where on the screen the teapot is, with room for what the water bends into view */
+function framePot(){let x0=1,x1=0,y0=1,y1=0;if(S.vol>.002)for(let i=0;i<8;i++){corner_.set(i&1?1.45:-.95,i&2?1.3:-.3,i&4?.95:-.95);pot.localToWorld(corner_).project(cam);if(corner_.z>1){x0=y0=0;x1=y1=1;break}const x=corner_.x/2+.5,y=corner_.y/2+.5;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  x0=clamp(x0,0,1);y0=clamp(y0,0,1);behind.x=x0;behind.y=y0;behind.z=Math.max(.002,clamp(x1,0,1)-x0);behind.w=Math.max(.002,clamp(y1,0,1)-y0)}
+const draw=()=>{const m=moved();if(m)stir_();if(m||++shade>=24){shade=0;R.shadowMap.needsUpdate=true}cam.updateMatrixWorld();framePot();fx.render()};      // now and then in any case, for what melts or floats
+const LEAST=devicePixelRatio>1?1:.75;
+const frame=t=>{if(gone)return;const quiet=t-lively>1000,gap=quiet?30:13;if(t-last<gap)return;const ms=t-last,dt=Math.min(.05,ms/1000);last=t;
+  /* too slow for this machine: draw it a little less sharp, and again until it keeps up */
+  if(quiet!==calm_){calm_=quiet;acc=n=0}
+  if(document.visibilityState==='visible'){acc+=Math.min(70,ms);if(++n===45){if(acc/n>(quiet?42:23)&&dpr>LEAST&&t>4000){dpr=Math.max(LEAST,Math.min(dpr,cap())*.85);size()}acc=n=0}}
+  step(dt);if(stream.m.visible||flying)stir_();if((su+=dt)>.2){su=0;status()}orbit.update();draw();return true};
 step(.001);status();ui();$('bar').hidden=false;$('tip').hidden=false;
-self.tea={S,step,SND,soundOn,ham,hamSet,hamAim,breaks,theLid,live,broke,chipL,get ac(){return ac},get voices(){return voices},resetAudio(){ac=null;voices=0;clinkAt=0},cups,spoons,pick,stirUp,drip,addSugar,pourInto,fillCup,setHold:v=>hold=v,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();fx.render()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
-R.setAnimationLoop(t=>{frame(t);self.tea.frames++});
+self.tea={S,step,draw,SND,soundOn,ham,hamSet,hamAim,breaks,theLid,live,broke,chipL,get ac(){return ac},get voices(){return voices},resetAudio(){ac=null;voices=0;clinkAt=0},cups,spoons,pick,stirUp,drip,addSugar,pourInto,fillCup,setHold:v=>hold=v,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();R.shadowMap.needsUpdate=true;draw()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
+R.setAnimationLoop(t=>{if(frame(t))self.tea.frames++});
 }catch(e){console.error(e);say('This scene needs WebGL 2, which did not start here. Try a recent browser with graphics acceleration on.')}
 };
 let kept={};try{const k=sessionStorage.getItem('tea');if(k){kept={S:JSON.parse(k)};sessionStorage.removeItem('tea')}}catch{}
