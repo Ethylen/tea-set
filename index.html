@@ -503,7 +503,7 @@ const inCups=cups.map(q=>Array.from({length:5},()=>Object.assign(cube(q.c,0,.1,0
 
 /* ---------- drops: from the spouts and from the wet tea bag ---------- */
 /* they swell where they hang, let go, fall and burst; on a plate they stay as beads that slide down into the pool */
-const ND=150,NBD=60,dropMat=()=>patch(new T.MeshPhysicalMaterial({color:'#fff',roughness:.02,ior:1.4,transparent:true,premultipliedAlpha:true,depthWrite:false}),'drop',{},s=>{
+const ND=240,NBD=60,dropMat=()=>patch(new T.MeshPhysicalMaterial({color:'#fff',roughness:.02,ior:1.4,transparent:true,premultipliedAlpha:true,depthWrite:false}),'drop',{},s=>{
     s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`vec3 vd=normalize(vViewPosition);float nv=clamp(dot(normal,vd),0.,1.),fr=pow(1.-nv,2.);
      vec3 bent=textureCubeUV(envMap,envMapRotation*inverseTransformDirection(normalize(-vd-normal*.9),viewMatrix),.1).rgb*envMapIntensity;
      float al=mix(.42,.92,fr);vec3 lit=totalSpecular*1.6+vColor*(bent*.55*(1.-fr*.75)+.05)*al;${SAFE('lit','5.')}gl_FragColor=vec4(lit,al);`).replace('#include <premultiplied_alpha_fragment>','')}),
@@ -1108,8 +1108,9 @@ const SND={
   crash:(p,size,glass)=>{voice({type:'highpass',f:glass?3200:1900,d:.22+size*.25,g:.75,p});voice({type:'bandpass',f:glass?1500:900,d:.14,g:.7,p});voice({f:170,to:70,d:.12,g:.35*size,p});for(let i=0;i<10+size*16;i++)ring(glass?rr(2600,7500):rr(1500,5200),[1,2.4],rr(.05,glass?.32:.16),rr(.03,.13),p,Math.random()**1.7*.5)},
   crush:(p,glass)=>{voice({type:'highpass',f:2400,d:.09,g:.45,p});for(let i=0;i<9;i++)voice({type:'bandpass',q:2,f:rr(glass?3000:1700,7000),d:rr(.01,.04),g:rr(.12,.4),p,at:Math.random()*.13});for(let i=0;i<4;i++)ring(rr(2400,6000),[1,2.4],rr(.04,.14),rr(.04,.1),p,Math.random()*.16)},
   clink:(p,k,size,glass)=>{if(!ac||ac.currentTime<clinkAt)return;clinkAt=ac.currentTime+.012;ring((glass?1.25:1)*rr(.85,1.2)*clamp(900/Math.max(.1,size),1500,6500),[1,2.6],glass?.2:.11,.3*k,p)},
+  sugar:(p,k)=>{voice({type:'bandpass',f:1500,q:.7,d:.07,g:1.1*k,p});for(let i=0;i<3+k*11;i++)voice({type:'bandpass',q:1.5,f:rr(2200,5200),d:rr(.008,.03),g:rr(.2,.6)*k**.5,p,at:Math.random()**1.5*.16})},
   clang:p=>{ring(430,[1,1.51,2.13,2.86,3.92,5.4],1.5,.3,p);voice({type:'bandpass',f:2500,d:.04,g:.5,p})},
-  splash:(p,k)=>{voice({type:'bandpass',f:750,q:.6,d:.8,g:1*k,p});voice({type:'lowpass',f:380,d:.5,g:.9*k,p})},
+  splash:(p,k)=>{voice({type:'bandpass',f:750,q:.6,d:.8,g:1*k,p});voice({type:'lowpass',f:380,d:.5,g:.9*k,p});voice({type:'bandpass',f:1300,q:.5,d:1.1*k,g:.45*k,p,at:.06});for(let i=0;i<4+k*14;i++){const f=rr(500,1500);voice({f,to:f*1.7,d:rr(.03,.07),g:rr(.03,.11),p,at:.15+Math.random()*.9})}},
   mend:()=>{for(let i=0;i<16;i++)ring(1100*Math.pow(2,[0,2,4,7,9][i%5]/12+Math.floor(i/5)*.5),[1,2.4],.3,.03+i*.003,null,.15+i*.065)}};
 
 /* ----- what can break ----- */
@@ -1120,9 +1121,9 @@ const plateParts=[[cupG.sUnder,'plain'],[cupG.sTop,'tex'],[cupG.sMid,'plain'],[c
 const breaks=[
   {id:'pot',name:'teapot',t:tPot,main:true,glass:true,g:pot,u:potCk,need:4,near:.17,far:.52,cap:26,mar:.13,mid:.45,tone:1250,size:1.5,parts:potParts,solid:[1,3,7].map(i=>pot.children[i]).concat(lid.children),mats:()=>{const o={shard:true,crack:potCk},two=a=>[T.BackSide,T.FrontSide].map(side=>glassMat({...a,...o,side,edge:side===T.BackSide?.4:.65}));
     return{shell:two({}),cut:two({key:'cut',cut:'if(bodyIn(vL)>-.012)discard;',uniforms:potU,base:.05}),han:two({key:'han',cut:'if(bodyIn(vL)>-.018)discard;',uniforms:potU,base:.42,bend:1}),ring:two({key:'solid',base:.3,bend:.8})}},
-    out(){const v=S.vol,s=S.strength;S.vol=S.strength=S.steeped=0;if(v>.002)burst(this,POT0.x,POT0.z,.7,plates[5].add(v*.04,s)+v*.96,.7,1.75,teaTint(s));return S.inPot?[()=>dropBag(POT0.x+.3,POT0.z+.8)]:[]}},
+    out(){const v=S.vol,s=S.strength;S.vol=S.strength=S.steeped=0;if(v>.002)burst(this,POT0.x,POT0.z,.7,plates[5].add(v*.04,s)+v*.96,.7,1.75,teaTint(s),.56);return S.inPot?[()=>dropBag(POT0.x+.3,POT0.z+.8)]:[]}},
   ...cups.map((q,i)=>({id:'cup'+i,name:'cup',i,t:things[i],main:true,g:q.c,u:q.ck,need:3,near:.13,far:.33,cap:20,mar:.1,mid:.2,tone:1900,size:.8,parts:[[cupG.out,'tex'],[cupG.foot,'plain'],[cupG.inn,'plain'],[cupG.han,'plain'],[cupG.rim,'gold']],solid:q.c.children.slice(0,5),mats:porcMats(q.ck,texC),
-    out(){const v=S.cups[i],s=S.cupS[i];S.cups[i]=0;if(v>.0008){const rest=plates[i].add(v*.45,s)+v*.55;saucers[i].ripple(0,0,1);burst(this,q.x,q.z,.35,rest,q.bare?.1:.5,.95,teaTint(s))}
+    out(){const v=S.cups[i],s=S.cupS[i];S.cups[i]=0;if(v>.0008){const rest=plates[i].add(v*.45,s)+v*.55;saucers[i].ripple(0,0,1);burst(this,q.x,q.z,.35,rest,q.bare?.1:.5,.95+v*2,teaTint(s),.3)}
       for(const c of S.melt[i])if(S.lumps.length<NLUMP){const a=rnd()*6.283;S.lumps.push([q.x+Math.cos(a)*.74,q.z+Math.sin(a)*.74,rnd()*3,c.k,c.w])}S.melt[i]=[];S.sugar[i]=0;
       return[...S.spoon.flatMap((h,n)=>h.k==='cup'&&h.i===i?[()=>dropSpoon(n,q.x,q.z)]:[]),...(S.bag.k==='cup'&&S.bag.i===i?[()=>dropBag(q.x,q.z)]:[])]}})),
   ...cups.map((q,i)=>({id:'sau'+i,name:'saucer',t:things[i],low:true,g:q.sa,u:q.sk,need:2,near:.13,far:.32,cap:16,mar:.09,mid:.06,tone:2500,size:.6,parts:plateParts,solid:q.sa.children.slice(0,4),mats:porcMats(q.sk,texS),
@@ -1139,7 +1140,7 @@ const breaks=[
     out(){const c=sugarB.position;sugarB.updateMatrixWorld(true);stock.slice(0,S.left).forEach((m,i)=>{if(S.lumps.length>=NLUMP)return;const f=m.getWorldPosition(V(0,0,0)),a=i*2.4+rnd()*.5,r=.12+.52*Math.sqrt((i+.5)/12)+rnd()*.06,l=[c.x+Math.cos(a)*r,c.z+Math.sin(a)*r,rnd()*3,1,0];S.lumps.push(l);falls.set(l,{f,t:0,d:.26+rnd()*.16})});S.left=0;return[]}},
 ].map(B=>Object.assign(B,{hits:[],vs:null,brk:0,shake:0,groups:[]}));
 const theLid={id:'lid',name:'lid',glass:true,g:lid,u:lidCk,near:.12,far:.24,cap:12,mar:.09,tone:2000,size:.5,parts:[[lid.children[0].geometry,'lid']],hits:[],vs:null,groups:[],mats:()=>({lid:[T.BackSide,T.FrontSide].map(side=>glassMat({shard:true,crack:lidCk,side,edge:.65,base:.05}))})};
-const live=B=>B.groups.flatMap(G=>G.bodies),everyPiece=f=>{for(const B of [...breaks,theLid])if(!B.mending)for(const G of B.groups)for(const b of G.bodies)f(b,B)};
+const live=B=>B.groups.flatMap(G=>G.bodies),everyPiece=f=>{for(const B of [...breaks,theLid,grit])if(!B.mending)for(const G of B.groups)for(const b of G.bodies)f(b,B)};
 
 const PIECES='The teapot is in pieces. “Start over” mends it.';
 
@@ -1171,7 +1172,7 @@ const body=(own,Mt,lv=1)=>{const at=V(0,0,0),q=new T.Quaternion(),sc=V(1,1,1);Mt
   const pick=[r.reduce((a,b)=>b.lengthSq()>a.lengthSq()?b:a)],near=r.map(p=>p.distanceToSquared(pick[0]));while(pick.length<Math.min(18,r.length)){let j=0;near.forEach((v,i)=>{if(v>near[j])j=i});pick.push(r[j]);r.forEach((p,i)=>near[i]=Math.min(near[i],p.distanceToSquared(r[j])))}
   return{own,com,k,lv,pts:pick,rad:pick[0].length(),I:Math.max(.0004,r.reduce((a,p)=>a+p.lengthSq(),0)/r.length*.67),p:com.clone().applyMatrix4(Mt),q,v:V(0,0,0),w:V(0,0,0),calm:0,age:0,rest:false}};
 const bodyM=(b,m)=>m.compose(b.com.clone().multiplyScalar(-b.k).applyQuaternion(b.q).add(b.p),b.q,ONE.clone().multiplyScalar(b.k));
-const place=b=>{if(b.lid)bodyM(b,M).decompose(lid.position,lid.quaternion,tmpS);else bodyM(b,b.bone.matrixWorld)};
+const place=b=>{if(b.sweet)return;if(b.lid)bodyM(b,M).decompose(lid.position,lid.quaternion,tmpS);else bodyM(b,b.bone.matrixWorld)};
 /* the height of what a piece can lie on */
 const ground=(x,z)=>{if(Math.abs(x)>5||z<-3.1||z>4.9)return-99;for(const pl of plates){if(broke[pl.id])continue;const r=Math.hypot(x-pl.x(),z-pl.z());if(pl.y()<.2&&r<(pl.flat?.685:.572*pl.k))return pl.y()+(pl.flat?.06:pl.k*plateY(r/pl.k))}return 0};
 const SOLID={cup:[.38,.48],pot:[.64,1.1],ket:[.58,.7],bowl:[.37,.24],sugar:[.28,.22]},FALL=30;
@@ -1181,7 +1182,7 @@ function bodyStep(b,dt,glass){b.age+=dt;b.v.y-=FALL*dt;b.p.addScaledVector(b.v,d
     nr.set(0,1,0);if(g>0&&pen<.05){const e=.01,gx=ground(x+e,z)-ground(x-e,z),gz=ground(x,z+e)-ground(x,z-e);if(Math.abs(gx)+Math.abs(gz)<.03)nr.set(-gx/(2*e),1,-gz/(2*e)).normalize()}
     vp.crossVectors(b.w,rv).add(b.v);const vn=vp.dot(nr);if(vn>=0)continue;bang=Math.max(bang,-vn);jv.crossVectors(rv,nr);const j=-(1+(vn<-1.2?.28:0))*vn/(1+jv.lengthSq()/b.I);
     b.v.addScaledVector(nr,j);b.w.addScaledVector(jv,j/b.I);vp.addScaledVector(nr,-vn);const s=vp.length();if(s>1e-4){vp.divideScalar(-s);jv.crossVectors(rv,vp);const f=Math.min(.45*j,s/(1+jv.lengthSq()/b.I));b.v.addScaledVector(vp,f);b.w.addScaledVector(jv,f/b.I)}}
-  if(bang>1.1)SND.clink(b.p,Math.min(1,bang/5),b.rad*.9,glass);
+  if(bang>1.1)b.sweet?rnd()<.3&&SND.sugar(b.p,.12):SND.clink(b.p,Math.min(1,bang/5),b.rad*.9,glass);
   if(on){b.p.y+=Math.min(deep*.5,.02);const k=Math.exp(-dt*(1.6+b.age*2));b.v.x*=k;b.v.z*=k;b.w.multiplyScalar(k)}
   for(const t of things){const s=SOLID[t.k];if(!s||t.gone||b.p.y>t.p.y+s[1]||b.p.y<t.p.y-.1)continue;const dx=b.p.x-t.p.x,dz=b.p.z-t.p.z,d=Math.hypot(dx,dz)||.01,m=s[0]+b.rad*.45;if(d<m){const o=Math.min(m-d,dt*4);b.p.x+=dx/d*o;b.p.z+=dz/d*o;on=0;const vn=(b.v.x*dx+b.v.z*dz)/d;if(vn<0){b.v.x-=dx/d*vn*1.3;b.v.z-=dz/d*vn*1.3}}}
   b.calm=on&&b.v.lengthSq()+b.w.lengthSq()*b.I<.06?b.calm+dt:0;if(b.calm>.25||b.p.y<-6||b.age>7){b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0)}}
@@ -1191,7 +1192,7 @@ const stirUpNear=(x,z,r)=>everyPiece(b=>{if(b.rest&&Math.hypot(b.p.x-x,b.p.z-z)<
 const NCH=420,chipI=new T.InstancedMesh(new T.TetrahedronGeometry(1),new T.MeshStandardMaterial({roughness:.35}),NCH),chipL=Array.from({length:NCH},()=>({s:0,on:false,p:V(0,0,0),v:V(0,0,0),e:new T.Euler(),w:0}));let chn=0,chipsMove=true;
 chipI.frustumCulled=false;chipI.castShadow=true;chipI.setColorAt(0,new T.Color());scene.add(chipI);
 function chips(p,n,k,power,B,wide=0){for(let i=0;i<k;i++){const j=chn=(chn+1)%NCH,c=chipL[j];c.s=.006+rnd()*rnd()*.02;c.on=true;c.p.set(p.x+(rnd()-.5)*wide,p.y+rnd()*wide*.3,p.z+(rnd()-.5)*wide);c.v.set(rnd()-.5,rnd()*.9,rnd()-.5).multiplyScalar(2.6*power).addScaledVector(n,(.6+rnd()*1.6)*power);c.e.set(rnd()*6,rnd()*6,rnd()*6);c.w=(rnd()-.5)*30;
-    chipI.setColorAt(j,B.glass?new T.Color(.62,.76,.7):B.id==='bowl'&&rnd()<.6?new T.Color(.4,.52,.42):new T.Color(.95,.92,.85))}chipI.instanceColor.needsUpdate=true;chipsMove=true}
+    chipI.setColorAt(j,B.sweet?new T.Color(1,.985,.95):B.glass?new T.Color(.62,.76,.7):B.id==='bowl'&&rnd()<.6?new T.Color(.4,.52,.42):new T.Color(.95,.92,.85))}chipI.instanceColor.needsUpdate=true;chipsMove=true}
 const chipStep=dt=>{if(!chipsMove)return;chipsMove=false;chipL.forEach((c,i)=>{if(c.on){chipsMove=true;c.v.y-=FALL*dt;c.p.addScaledVector(c.v,dt);c.e.x+=c.w*dt;c.e.z+=c.w*.7*dt;const g=ground(c.p.x,c.p.z)+c.s*.35;
       if(c.p.y<g&&c.p.y>g-.4){c.p.y=g;if(c.v.y>-1.1){c.on=false}else{c.v.y*=-.3;c.v.x*=.55;c.v.z*=.55;c.w*=.5}}else if(c.p.y<-6)c.on=false,c.s=0}
     dum.position.copy(c.p);dum.rotation.copy(c.e);dum.scale.set(c.s,c.s*.45,c.s);dum.updateMatrix();chipI.setMatrixAt(i,dum.matrix)});chipI.instanceMatrix.needsUpdate=true};
@@ -1201,9 +1202,65 @@ const flag=(B,v)=>{broke[B.id]=v;B.gone=v;if(B.main)B.t.gone=v;B.g.visible=!v;re
 /* ----- what was in a thing, or leaning on it, comes to rest beside it ----- */
 const dropSpoon=async(n,x,z)=>{const s=spoons[n],i=S.spoon[n].i,to=plateFree(i,n)?{k:'sauc',i}:tableSpot(x,z,n)||spoonHome(n),from={p:s.P.p.clone(),q:s.P.q.clone()};let k=0;s.get=()=>{const P=spoonPose(to),p=from.p.clone().lerp(P.p,k);p.y=lerp(from.p.y,P.p.y,k*k)+Math.sin(Math.PI*k)*.18;return{p,q:from.q.clone().slerp(P.q,k)}};await tween(.34,u=>k=u);S.spoon[n]=to;s.get=null;ring(1700,[1,2.76,5.4],.35,.12,s.P.p)};
 const dropBag=async(x,z)=>{S.bag=bagSpot(x,z);S.inPot=false;await bagTo(.45,homePose,.12)};
-/* v litres run out over the table from x,z, some of it thrown */
-function burst(B,x,z,y,v,r0,r1,col){SND.splash(V(x,y,z),Math.min(1,.25+v*2));const n=Math.min(46,4+v*90|0),far=v*.25/n;for(let i=0;i<n;i++){const a=rnd()*6.283,w=.8+rnd()*2.2;drip(V(x+Math.cos(a)*r0*.5,y*(.3+rnd()*.7),z+Math.sin(a)*r0*.5),col,.012+rnd()*.016,0,V(Math.cos(a)*w,.6+rnd()*2.2,Math.sin(a)*w));ds[dn].tiny=false;ds[dn].vol=far}
-  let left=v*.75,t=0;until(dt=>{t+=dt;const k=Math.min(1,t/.8);for(let i=0;i<3&&left>0;i++){const g=Math.min(left,v*.75*dt/.8/3),a=rnd()*6.283,r=lerp(r0,r1,k*Math.sqrt(rnd()));left-=g;addSpill(clamp(x+Math.cos(a)*r,-4.6,4.6),clamp(z+Math.sin(a)*r,-2.6,4.4),g,col)}return left<=1e-6||!B.gone})}
+/* What was in a thing that breaks keeps its shape for an instant, falls in on itself and runs out over the table: a small shallow-water simulation on a grid round it.
+   b: the ground under each cell; d: how deep the water is; qx,qz: what flows to the next cell; wall: where something stands; edge: 0 at the rim of a plate, where no sheet of it is drawn */
+const WN=64,WNB=[[1,2],[-1,2],[WN,2],[-WN,2],[WN+1,1],[WN-1,1],[-WN+1,1],[-WN-1,1]],WG=24,FOOT={cup:.36,pot:.5,ket:.56,bowl:.28,sugar:.23},waveMat=()=>{const u={uCol:{value:new T.Vector3(1,1,1)}};return Object.assign(patch(new T.MeshPhysicalMaterial({color:'#fff',roughness:.05,ior:1.4,transparent:true,premultipliedAlpha:true,depthWrite:false,side:T.DoubleSide}),'wave',u,s=>{
+  s.vertexShader=s.vertexShader.replace('void main() {','attribute float aD;varying float vD;varying vec3 vP;void main(){').replace('#include <begin_vertex>','#include <begin_vertex>\nvD=aD;vP=(modelMatrix*vec4(position,1.)).xyz;');
+  s.fragmentShader=s.fragmentShader.replace('void main() {',`varying float vD;varying vec3 vP;uniform vec3 uCol;${NOISE}void main(){float wet=smoothstep(.003,.014,vD+(vn(vP*26.)-.5)*.006);if(wet<.01)discard;`)
+   .replace('#include <normal_fragment_maps>','{vec3 k=vec3(vn(vP*17.),vn(vP*17.+9.),vn(vP*17.+21.))-.5;normal=normalize(normal+(viewMatrix*vec4(k.x,0.,k.z,0.)).xyz*.34);}')
+   .replace('#include <opaque_fragment>',`vec3 vd=normalize(vViewPosition);float nv=clamp(abs(dot(normal,vd)),0.,1.),fr=.04+.96*pow(1.-nv,4.);
+     vec3 bent=textureCubeUV(envMap,envMapRotation*inverseTransformDirection(normalize(-vd-normal*.9),viewMatrix),.15).rgb*envMapIntensity;
+     vec3 thru=pow(uCol,vec3(clamp(vD/max(.35,nv)*13.,.5,5.)));float al=clamp(1.08-dot(thru,vec3(.3333)),.12,.9);
+     vec3 lit=(totalSpecular*1.5+thru*(bent*.85+.1)*al*mix(.3,1.,smoothstep(.015,.11,vD)))*wet;al=mix(al,1.,fr*.5)*wet;${SAFE('lit','5.')}gl_FragColor=vec4(lit,al);`).replace('#include <premultiplied_alpha_fragment>','')}),{u})};
+const waves=Array.from({length:3},()=>{const n=WN*WN,F=()=>new Float32Array(n),g=new T.BufferGeometry(),ix=[];for(let j=0;j<WN-1;j++)for(let i=0;i<WN-1;i++){const a=j*WN+i,b=a+WN;ix.push(a,b,a+1,a+1,b,b+1)}
+  g.setIndex(ix);for(const [k,m] of [['position',3],['normal',3],['aD',1]])g.setAttribute(k,new T.BufferAttribute(new Float32Array(n*m),m));const m=mesh(g,waveMat(),{cast:false,recv:false,order:4});m.frustumCulled=m.visible=false;scene.add(m);return{b:F(),d:F(),qx:F(),qz:F(),out:F(),wall:new Uint8Array(n),edge:new Uint8Array(n),rim:[],m,on:0}});
+const wx=(w,i)=>w.x+(i%WN-(WN-1)/2)*w.dx,wz=(w,i)=>w.z+((i/WN|0)-(WN-1)/2)*w.dx;
+function waveStart(x,z,v,R0,reach,col){const w=waves.reduce((a,b)=>b.on<a.on?b:a),ph=rnd()*9;let sum=0;Object.assign(w,{x,z,dx:reach*2.3/(WN-1),on:now+1,t:0,rim:[]});w.qx.fill(0);w.qz.fill(0);w.m.material.u.uCol.value.set(...col);
+  const stands=things.filter(t=>FOOT[t.k]&&!t.gone);
+  for(let i=0;i<WN*WN;i++){const px=wx(w,i),pz=wz(w,i),a=Math.atan2(pz-z,px-x),q=Math.hypot(px-x,pz-z)/(R0*(1+.09*Math.sin(a*3+ph)+.06*Math.sin(a*7+ph*3)));w.b[i]=Math.max(0,ground(px,pz));w.wall[i]=stands.some(t=>Math.hypot(px-t.p.x,pz-t.p.z)<FOOT[t.k])?1:0;sum+=w.d[i]=w.wall[i]||q>=1?0:Math.sqrt(1-q**4)}
+  for(let i=0;i<WN*WN;i++){w.d[i]*=v/(Math.max(1,sum)*w.dx*w.dx);if(!w.wall[i]&&[1,-1,WN,-WN].some(k=>w.wall[i+k]))w.rim.push(i);w.edge[i]=[1,-1,WN,-WN].some(k=>Math.abs((w.b[i+k]??w.b[i])-w.b[i])>.035)?0:1}waveShow(w);w.m.visible=true;return w}
+function waveFlow(w,dt){const {b,d,qx,qz,out,wall,dx}=w,n=WN*WN;out.fill(0);
+  const face=(q,i,j)=>{const hi=b[i]+d[i],hj=b[j]+d[j],hf=Math.max(hi,hj)-Math.max(b[i],b[j]);if(wall[i]||wall[j]||hf<.0025){q[i]=0;return}const s=j-i,m=q[i]*.7+((q[i-s]||0)+(q[j]||0))*.15,f=(m-WG*hf*dt*(hj-hi)/dx)/(1+dt*((.05*Math.abs(m)+.0011)/(hf*hf)+.5));q[i]=f;if(f>0)out[i]+=f;else out[j]-=f};
+  for(let i=0;i<n;i++){if(i%WN<WN-1)face(qx,i,i+1);if(i<n-WN)face(qz,i,i+WN)}
+  for(let i=0;i<n;i++)out[i]=out[i]>0?Math.min(1,d[i]*dx/(out[i]*dt)):1;      // no cell gives more than it has
+  const k=dt/dx,go=(q,i,j)=>{const f=q[i]*=q[i]>0?out[i]:out[j];d[i]-=f*k;d[j]+=f*k};
+  for(let i=0;i<n;i++){if(i%WN<WN-1&&qx[i])go(qx,i,i+1);if(i<n-WN&&qz[i])go(qz,i,i+WN)}
+  for(let i=WN+1;i<n-WN-1;i++){if(wall[i]||i%WN===0||i%WN===WN-1)continue;for(const o of [1,WN]){const j=i+o;if(wall[j]||d[i]+d[j]<.004)continue;const e=b[j]+d[j]-b[i]-d[i],m=clamp(e*Math.min(.12,dt*9),-d[i]*.25,d[j]*.25);d[i]+=m;d[j]-=m}}for(let i=0;i<n;i++)if(d[i]<0)d[i]=0}
+const wsm=new Float32Array(WN*WN);
+function waveShow(w){{const s=w.d;for(let i=0;i<WN*WN;i++){if(w.wall[i]||i<WN||i>=WN*WN-WN||!(i%WN)||i%WN===WN-1){wsm[i]=s[i];continue}let a=s[i]*4,k=4;for(const [o,g] of WNB){if(w.wall[i+o])continue;a+=s[i+o]*g;k+=g}wsm[i]=a/k}}const P=w.m.geometry.attributes.position,N=w.m.geometry.attributes.normal,D=w.m.geometry.attributes.aD,{b}=w,d=wsm,h=(i,o)=>o>=0&&o<WN*WN&&!w.wall[o]&&(d[o]>.002||b[o]<=b[i]+d[i])?b[o]+d[o]:b[i]+d[i];
+  for(let i=0;i<WN*WN;i++){P.setXYZ(i,wx(w,i),b[i]+d[i]+.003,wz(w,i));const c=i%WN,x=(h(i,c?i-1:i)-h(i,c<WN-1?i+1:i))/(2*w.dx),z=(h(i,i-WN)-h(i,i+WN))/(2*w.dx),l=Math.hypot(x,1,z);N.setXYZ(i,x/l,1/l,z/l);D.array[i]=d[i]*w.edge[i]}P.needsUpdate=N.needsUpdate=D.needsUpdate=true}
+/* what the water does to a piece lying in it */
+function sweep_(b,dt){for(const w of waves){if(!w.on)continue;const i=Math.round((b.p.x-w.x)/w.dx+(WN-1)/2),j=Math.round((b.p.z-w.z)/w.dx+(WN-1)/2);if(i<1||j<1||i>WN-2||j>WN-2)continue;const c=j*WN+i,d=w.d[c];if(d<.012||b.p.y>w.b[c]+d+.05)continue;
+    const k=Math.min(1,dt*(d/Math.max(.05,b.rad))*16);b.v.x+=(clamp((w.qx[c]+w.qx[c-1])/2/d,-2.5,2.5)-b.v.x)*k;b.v.z+=(clamp((w.qz[c]+w.qz[c-WN])/2/d,-2.5,2.5)-b.v.z)*k}}
+/* v litres run out over the table from x,z: a quarter of it thrown, the rest as a wave that leaves its puddle behind. y: how high it stood; R0: how wide; r0,r1: where on the table it can end up */
+function burst(B,x,z,y,v,r0,r1,col,R0=r0){SND.splash(V(x,y,z),Math.min(1,.25+v*2));const n=Math.min(84,6+v*170|0),far=v*.25/n,big=clamp(v*2.2,.25,1),deep_=col.map(c=>c**2.4);
+  for(let i=0;i<n;i++){const a=rnd()*6.283,up=rnd(),w=(.7+rnd()*2.6)*(.55+big*.6);drip(V(x+Math.cos(a)*R0*.8,y*(.25+rnd()*.7),z+Math.sin(a)*R0*.8),col,.01+rnd()*rnd()*.034*(.5+big*.5),0,V(Math.cos(a)*w,(.6+up*up*3.6)*(.5+big*.6),Math.sin(a)*w));ds[dn].tiny=false;ds[dn].vol=far;dropCol(dn,deep_)}
+  cups.forEach(q=>q.rip=Math.max(q.rip,big*.5));const w=v>.004?waveStart(x,z,v*.8,R0,r1,col):null,mine=w?.on;let left=v*.75,t=0;
+  const lay=(g,i)=>{left-=g;if(i>=0)return addSpill(clamp(wx(w,i),-4.6,4.6),clamp(wz(w,i),-2.6,4.4),g,col);const a=rnd()*6.283,r=lerp(r0,r1*.8,Math.sqrt(rnd()));addSpill(clamp(x+Math.cos(a)*r,-4.6,4.6),clamp(z+Math.sin(a)*r,-2.6,4.4),g,col)};
+  const end=()=>{if(w&&w.on===mine){w.on=0;w.m.visible=false}return true};
+  until(dt=>{t+=dt;if(!B.gone||ham.hush)return end();const has=w&&w.on===mine;
+    if(has){const s=clamp(Math.ceil(dt*Math.sqrt(WG*.5)/(w.dx*.5)),1,6);for(let i=0;i<s;i++)waveFlow(w,dt/s);let top=0;const dry=t<.5?0:Math.min(1,(t-.5)*2);for(let i=0;i<WN*WN;i++)if(w.d[i]>0){if(dry)w.d[i]=Math.max(0,w.d[i]*(1-dt*1.5*dry)-dt*.012*dry);if(w.d[i]>top)top=w.d[i]}waveShow(w);
+      /* spray: up against what stands in the way, and off the front where it runs fast */
+      if(t<.9)for(let k=0;k<5;k++){const hitIt=k<3&&w.rim.length,c=hitIt?w.rim[rnd()*w.rim.length|0]:rnd()*WN*WN|0,d=w.d[c];if(d<.03||c<WN||!(c%WN))continue;const ux=(w.qx[c]+w.qx[c-1])/2/d,uz=(w.qz[c]+w.qz[c-WN])/2/d,sp=Math.hypot(ux,uz);if(sp<.35||rnd()>.75)continue;
+          drip(V(wx(w,c),w.b[c]+d,wz(w,c)),col,.006+rnd()*.012,0,hitIt?V(-ux*.3+(rnd()-.5),1+rnd()*1.6*Math.min(1.5,sp),-uz*.3+(rnd()-.5)):V(ux*1.1,.7+rnd(),uz*1.1));dropCol(dn,deep_)}
+      if(t>4||t>1&&top<.004)end()}
+    if(t>.1&&left>0)for(let k=0;k<4&&left>0;k++){let at=-1;if(has)for(let m=0;m<14&&at<0;m++){const c=rnd()*WN*WN|0;if(w.d[c]>.008&&w.b[c]<.01&&!w.wall[c])at=c}if(has&&at<0&&t<1)continue;lay(Math.min(left,v*.75*dt/1.1/4),at)}
+    return t>1&&left<=1e-6&&!(w&&w.on===mine)})}
+
+/* ----- sugar: a cube breaks into eight, those into crumbs, and those into grains ----- */
+const NG=240,gritG=(()=>{let g=new T.BoxGeometry(CH,CH,CH,2,2,2);const p=g.attributes.position,h=(x,y,z,k)=>{const v=Math.sin(Math.round(x*900)*12.9+Math.round(y*900)*78.2+Math.round(z*900)*37.7+k)*43758.5;return v-Math.floor(v)-.5};for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),e=Math.hypot(x,y,z)>CH*.8?.94:1;p.setXYZ(i,x*e+h(x,y,z,1)*CH*.26,y*e+h(x,y,z,2)*CH*.26,z*e+h(x,y,z,3)*CH*.26)}g=g.toNonIndexed();g.computeVertexNormals();return g})();
+const gritI=new T.InstancedMesh(gritG,sugarMat(),NG),gritB={bodies:[]},grit={id:'grit',name:'sugar',sweet:true,hits:[],groups:[gritB]},corners=[-1,1].flatMap(x=>[-1,1].flatMap(y=>[-1,1].map(z=>V(x,y,z).multiplyScalar(CH*.44))));
+gritI.castShadow=gritI.receiveShadow=true;gritI.frustumCulled=false;gritI.count=0;scene.add(gritI);
+const gritShow=()=>{gritI.count=gritB.bodies.length;gritB.bodies.forEach((b,i)=>gritI.setMatrixAt(i,bodyM(b,M)));gritI.instanceMatrix.needsUpdate=true};
+/* n of them, k big, out of what was at m, away from the blow at `from` */
+function crumble(m,n,k,lv,from){const p=V(0,0,0),q=new T.Quaternion(),e=V(1,1,1);m.decompose(p,q,e);const h=CH*e.x*.5;for(let i=0;i<n&&gritB.bodies.length<NG;i++){const at=V(i&1?h:-h,i&2?h:-h,i&4?h:-h).applyQuaternion(q).add(p),b=body(corners,new T.Matrix4().compose(at,q.clone().multiply(dq.setFromAxisAngle(QY,(rnd()*4|0)*Math.PI/2)),V(1,1,1).multiplyScalar(k*(.75+rnd()*.4))),lv),dx=at.x-from.x,dz=at.z-from.z,l=Math.hypot(dx,dz)||.01,w=.35+rnd()*1.1;
+    b.sweet=true;b.v.set(dx/l*w+(rnd()-.5)*.4,.5+rnd()*1.3,dz/l*w+(rnd()-.5)*.4);b.w.set(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(16);gritB.bodies.push(b)}}
+const cubeM=(l,m=new T.Matrix4())=>{const [h,hy]=cubeDim(clamp(l[3]??1,.03,1));return m.compose(V(l[0],hy,l[1]),dq.setFromAxisAngle(QY,l[2]),V(h/CH,hy/CH,h/CH))};
+function crackCube(m,k,from){const p=V(0,0,0).setFromMatrixPosition(m);if(k>.45)crumble(m,8,k,1,from);chips(p,nr.set(0,1,0),k>.45?14:20,.7,grit,CH);SND.sugar(p,1)}
+const crackLump=(l,from)=>{S.lumps=S.lumps.filter(o=>o!==l);falls.delete(l);crackCube(cubeM(l),l[3]??1,from)};
+function crackGrit(list,from){for(const b of list){gritB.bodies=gritB.bodies.filter(o=>o!==b);if(b.lv<2)crumble(bodyM(b,new T.Matrix4()),5,b.k*.55,2,from);chips(b.p,nr.set(0,1,0),b.lv<2?5:7,.55,grit,.05)}SND.sugar(from,.6)}
+/* sugar lying in a puddle melts */
+let gritT=0;const gritStep=dt=>{if((gritT+=dt)>.2&&gritB.bodies.length){let m=false;for(const b of gritB.bodies)if(wetAt(b.p.x,b.p.z)&&b.p.y<.08){b.k-=gritT*.16;m=true}if(m){gritB.bodies=gritB.bodies.filter(b=>b.k>.12);gritShow()}}if(gritT>.2)gritT=0};
 
 /* ----- blows ----- */
 /* cut a whole thing into its cells and let them go */
@@ -1241,11 +1298,13 @@ function again(B,list,at){const outs={},bodies=[];let dust=0,all=0;everyPiece(()
 function crackLid(b,at){const L=theLid;lid.updateMatrixWorld();const W=lid.matrixWorld.clone();cells(L,lid.worldToLocal(at.clone()));const mid=b.p.clone();for(const c of pieces(L,W))fling(c,mid,at,V(0,1,0),1,3);lid.children[0].visible=lid.children[1].visible=false;
   const k=Object.assign(body([...pointsOf(lid.children[2].geometry),...pointsOf(lid.children[3].geometry)],W),{lid:true,knob:true,G:b.G});wake(k,(rnd()-.5)*2,2,(rnd()-.5)*2);b.G.bodies=b.G.bodies.map(o=>o===b?k:o);SND.crash(at,.5,true);chips(at,V(0,1,0),16,1,L)}
 /* a blow on the table or on pieces: the nearest break again, the ones around them jump, and a plate under them takes the blow too */
-function crush(p,aimed){const by=new Map(),near=[];everyPiece((b,B)=>{const d=b===aimed?0:Math.hypot(b.p.x-p.x,b.p.z-p.z);if(b.p.y<.6&&d<.85)near.push([d,b,B])});near.sort((a,b)=>a[0]-b[0]);let glass=false,n=0;
+function crush(p,aimed,cubeHit){let sweet=false;const by=new Map(),near=[];everyPiece((b,B)=>{const d=b===aimed?0:Math.hypot(b.p.x-p.x,b.p.z-p.z);if(b.p.y<.6&&d<.85)near.push([d,b,B])});near.sort((a,b)=>a[0]-b[0]);let glass=false,n=0;
   near.forEach(([d,b,B])=>{if(n<3&&d<.1+b.rad*.55&&!(b.knob&&b!==aimed)){n++;glass||=B.glass;if(b.knob){wake(b,(rnd()-.5)*3,3.4,(rnd()-.5)*3);SND.knock(p,.7)}else if(b.lid)crackLid(b,p);else{if(!by.has(B))by.set(B,[]);by.get(B).push(b)}}
     else{const dx=b.p.x-p.x,dz=b.p.z-p.z,e=Math.hypot(dx,dz)||.01,k=Math.max(0,1-d/.85)*2;if(k>.2)wake(b,dx/e*k,.7+k*1.1,dz/e*k)}});
-  let dust=0;for(const [B,list] of by)dust+=again(B,list,p);if(by.size)SND.crush(p,glass);
-  const pl=plates.find(pl=>!broke[pl.id]&&pl.y()<.2&&Math.hypot(p.x-pl.x(),p.z-pl.z())<pl.r),B=pl&&breaks.find(B=>B.id===pl.id);if(B){if(!B.brk)blow(B,V(p.x,ground(p.x,p.z),p.z),V(0,1,0))}else{SND.knock(p,.8);if(n)note=dust?'Nothing but crumbs.':'Smaller. And smaller.'}}
+  let dust=0;for(const [B,list] of by)if(B.sweet)crackGrit(list,p);else dust+=again(B,list,p);
+  for(const l of [...S.lumps]){const d=Math.hypot(l[0]-p.x,l[1]-p.z);if(falls.has(l))continue;if(l===cubeHit||d<.1){crackLump(l,p);n++;sweet=true}else if(d<.4&&p.y<.3){const f=V(l[0],CH,l[1]),k=.1*(1-d/.4);l[0]+=(l[0]-p.x)/d*k;l[1]+=(l[1]-p.z)/d*k;falls.set(l,{f,t:0,d:.2+rnd()*.06})}}
+  if(gritB.bodies.length)gritShow();if([...by.keys()].some(B=>!B.sweet))SND.crush(p,glass);
+  const pl=plates.find(pl=>!broke[pl.id]&&pl.y()<.2&&Math.hypot(p.x-pl.x(),p.z-pl.z())<pl.r),B=pl&&breaks.find(B=>B.id===pl.id);if(B){if(!B.brk)blow(B,V(p.x,ground(p.x,p.z),p.z),V(0,1,0))}else{SND.knock(p,.8);if(n)note=sweet||by.size===1&&by.has(grit)?'Crunch. Loose sugar.':dust?'Nothing but crumbs.':'Smaller. And smaller.'}}
 
 /* back together: every piece the way it came, then the cracks close */
 async function mend(B){B.brk=0;if(!B.vs)return;const hs=B.hits,u=B.u;B.hits=[];
@@ -1253,7 +1312,7 @@ async function mend(B){B.brk=0;if(!B.vs)return;const hs=B.hits,u=B.u;B.hits=[];
     await Promise.all([B.back?.(),tween(1.25,k=>way.forEach((w,b)=>{const e=ease(clamp((k-w.s)/.6,0,1)),H=home(b);H.decompose(jv,q1,vp);b.p.lerpVectors(w.p,rv.copy(b.com).applyMatrix4(H),e).y+=Math.sin(Math.PI*e)*(b.lid?.5:.22);b.q.copy(w.q).slerp(q1,e);place(b)}))]);
     for(const G of [...B.groups])ungroup(B,G);B.groups=[];Object.values(B.kit).flat().forEach(m=>m.dispose());B.deep?.dispose();B.kit=B.deep=null;B.mending=false;if(B===theLid){lid.children[0].visible=lid.children[1].visible=true;B.gone=false}else flag(B,false)}
   const a=u.uAll.value;await tween(.5,k=>{u.uAll.value=a*(1-k);hs.forEach((h,i)=>u.uHp.value[i%NH].w=h.r*(1-k)+.001)});u.uHc.value=u.uVn.value=u.uAll.value=0;B.vs=null}
-const mendAll=async()=>{chipL.forEach(c=>{c.s=0;c.on=false});chipsMove=true;theLid.gone=theLid.groups.length>0;if(breaks.some(B=>B.gone))SND.mend();await Promise.all([...breaks,theLid].map(mend));sets=0};
+const mendAll=async()=>{chipL.forEach(c=>{c.s=0;c.on=false});chipsMove=true;theLid.gone=theLid.groups.length>0;gritB.bodies=[];gritShow();if(breaks.some(B=>B.gone))SND.mend();await Promise.all([...breaks,theLid].map(mend));sets=0};
 
 /* ----- the hammer itself, a small one for toffee: the middle of its face at 0, striking down along -y, the handle toward +x ----- */
 const HAND=V(1.2,.19,0),IDLE=.5,hamG=new T.Group(),hamIn=new T.Group(),ham={on:false,k:0,at:V(.6,.5,1.2),q:new T.Quaternion(),to:null,qt:new T.Quaternion(),up:IDLE,sw:null};
@@ -1263,28 +1322,31 @@ const HAND=V(1.2,.19,0),IDLE=.5,hamG=new T.Group(),hamIn=new T.Group(),ham={on:f
 function hamAim(x,y){aim(x,y);const {origin:o,direction:eye}=ray.ray,solid=[...ket.children];for(const B of breaks)if(!B.gone)for(const m of B.solid)if(m.visible)solid.push(m);
   const hit=ray.intersectObjects(solid,false).find(h=>h.face);let far=hit?hit.distance:1e9,bit=null,near=1;const wood=onPlane(0);if(wood)far=Math.min(far,wood.distanceTo(o));
   everyPiece(b=>{const d=ray.ray.distanceToPoint(b.p)/(b.rad*.8+.015);if(d<near&&b.p.distanceTo(o)<far+.12){near=d;bit=b}});
+  let cube_=null;S.lumps.forEach((l,i)=>{const m=lumpM[i];if(!m?.visible||falls.has(l))return;const d=ray.ray.distanceToPoint(m.position)/(CH*1.25+.012);if(d<near&&m.position.distanceTo(o)<far+.12){near=d;cube_=l}});if(cube_)return{lump:cube_,p:V(cube_[0],cubeDim(clamp(cube_[3]??1,.03,1))[1]*2,cube_[1]),n:V(0,1,0)};
   if(bit)return{bit,p:V(bit.p.x,Math.max(bit.p.y,ground(bit.p.x,bit.p.z)+.03),bit.p.z),n:V(0,1,0)};
-  if(hit){const n=hit.face.normal.clone();if(hit.instanceId===undefined)n.transformDirection(hit.object.matrixWorld);if(n.dot(eye)>0)n.negate();return{B:breaks.find(B=>!B.gone&&B.solid.includes(hit.object)),ket:ket.children.includes(hit.object),p:hit.point.clone(),n}}
+  if(hit){const n=hit.face.normal.clone();if(hit.instanceId===undefined)n.transformDirection(hit.object.matrixWorld);if(n.dot(eye)>0)n.negate();return{B:breaks.find(B=>!B.gone&&B.solid.includes(hit.object)),ket:ket.children.includes(hit.object),stock:stock.includes(hit.object),p:hit.point.clone(),n}}
   /* just beside a cup still counts */
   const h=ray.intersectObjects(grips,false).find(h=>h.object.userData.t.k==='cup'&&!h.object.userData.low);if(h){const t=h.object.userData.t,n=V(h.point.x-t.p.x,0,h.point.z-t.p.z).normalize(),y=clamp(h.point.y,.12,.44),r=cupR(y-.031)+.014;return{B:breaks.find(B=>B.i===t.i),p:V(t.p.x+n.x*r,y,t.p.z+n.z*r),n}}
   return wood&&Math.abs(wood.x)<5&&wood.z>-3.1&&wood.z<4.9?{p:wood,n:V(0,1,0)}:null}
 const hamTo=a=>{ham.to=a.p.clone();const Y=a.n.clone().multiplyScalar(.8).add(V(0,.75,0)).normalize(),X=camRight().multiplyScalar(.9).add(V(0,.25,0));X.addScaledVector(Y,-X.dot(Y)).normalize();ham.qt.setFromRotationMatrix(new T.Matrix4().makeBasis(X,Y,X.clone().cross(Y)))};
 function swing(x,y){soundOn();if(ham.sw&&ham.sw.t<.2)return;const a=hamAim(x,y);if(!a)return;hamTo(a);ham.sw={t:0,a,from:ham.up}}
-function meet({B,bit,ket,p,n}){if(ham.hush)return;cups.forEach(q=>q.rip=Math.max(q.rip,.14));
+function meet({B,bit,ket,lump,stock:inBowl,p,n}){if(ham.hush)return;cups.forEach(q=>q.rip=Math.max(q.rip,.14));
   if(ket){SND.clang(p);note='Clang! The kettle is copper. It will outlive us all.';return}
-  if(B){if(!B.gone&&!B.brk)blow(B,p,n);else SND.knock(p,.6);return}crush(p,bit)}
+  if(inBowl&&S.left&&!tSugar.gone){const m=stock[S.left-1];m.updateWorldMatrix(true,false);const at=m.matrixWorld.clone();S.left--;m.visible=false;crackCube(at,1,p);gritShow()}
+  if(B){if(!B.gone&&!B.brk)blow(B,p,n);else SND.knock(p,.6);return}crush(p,bit,lump)}
 const hamSet=v=>{if(ham.on===v||v&&(drag||wait))return;ham.on=v;ham.sw=null;$('ham').hidden=!v;document.querySelector('#bar fieldset').hidden=v;$('tip').hidden=true;R.domElement.style.cursor=v?'crosshair':'';note=v?'You found the toffee hammer. Only the kettle can take it.':'';
   if(v){soundOn();hamTo({p:V(.75,.75,1.1),n:V(0,1,0)});ham.at.copy(ham.to);ham.q.copy(ham.qt);warmUp()}status()};
 /* Get the shaders for cracks and for broken pieces ready, away from the picture, then swap them in; begun at the second knock, so that they are there by the first blow. */
 const warmUp=async()=>{if(ham.warm)return;ham.warm=true;const s=new T.Skeleton([new T.Bone()],[new T.Matrix4()]),g=new T.BufferGeometry(),z=(k,n,C=Float32Array)=>g.setAttribute(k,new T.BufferAttribute(new C(3*n),n));z('position',3);z('normal',3);z('uv',2);z('aC',3);z('skinIndex',4,Uint16Array);z('skinWeight',4);g.setIndex([0,1,2]);const all=new T.Group(),swap=later.map(f=>f());
   for(const B of [breaks[0],breaks[1],theLid])for(const m of Object.values(B.mats()).flat()){const x=new T.SkinnedMesh(g,m);x.bind(s,new T.Matrix4());x.boundingSphere=new T.Sphere(V(0,0,0),1);x.frustumCulled=false;if(!B.glass){x.castShadow=x.receiveShadow=true;x.customDepthMaterial=clay(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),B.u,'depth')}all.add(x)}
-  const try_=swap.map(([x,m])=>{const y=new T.Mesh(g,m);y.receiveShadow=x.receiveShadow;y.frustumCulled=false;return y});all.add(...try_);
+  const try_=swap.map(([x,m])=>{const y=new T.Mesh(g,m);y.receiveShadow=x.receiveShadow;y.frustumCulled=false;return y});all.add(...try_,new T.Mesh(g,waves[0].m.material),new T.InstancedMesh(g,gritI.material,1));all.children.at(-1).castShadow=all.children.at(-1).receiveShadow=true;
   try{const to=R.getRenderTarget();R.setRenderTarget(fx.readBuffer);const ready=R.compileAsync(all,cam,scene);R.setRenderTarget(to);await Promise.race([ready,new Promise(r=>setTimeout(r,4000))])}catch{}
   for(const [x,m] of swap)x.material=m;all.remove(...try_);scene.add(all);let n=0;until(()=>++n>3).then(()=>{scene.remove(all);g.dispose();s.dispose();ham.kept=all})};      // the materials are kept, and with them the programs
 function hamStep(dt){const a=1-Math.exp(-dt*22);
-  for(const B of [...breaks,theLid]){if(B.shake!==undefined){B.shake=Math.max(0,B.shake-dt*3.2);if(B.id!=='pot')B.g.rotation.z=(still?0:Math.sin(now*70)*B.shake*B.shake)*(B.i>=0?.035:.018)}
+  let grains=false;gritStep(dt);for(const B of [...breaks,theLid,grit]){if(B.shake!==undefined){B.shake=Math.max(0,B.shake-dt*3.2);if(B.id!=='pot')B.g.rotation.z=(still?0:Math.sin(now*70)*B.shake*B.shake)*(B.i>=0?.035:.018)}
     B.hits.forEach((h,i)=>{h.r+=(h.to-h.r)*(1-Math.exp(-dt*9));h.to+=dt*.012*Math.exp(-h.to*2);B.u.uHp.value[i%NH].w=h.r});
-    if(!B.mending){const n=Math.max(1,Math.ceil(dt/.009));for(const G of B.groups)for(const b of G.bodies)if(!b.rest){for(let i=0;i<n;i++)bodyStep(b,dt/n,B.glass);place(b)}}}
+    if(!B.mending){const n=Math.max(1,Math.ceil(dt/.009));for(const G of B.groups)for(const b of G.bodies)if(!b.rest){sweep_(b,dt);for(let i=0;i<n;i++)bodyStep(b,dt/n,B.glass);place(b);if(B.sweet)grains=true}}}
+  if(grains)gritShow();
   for(const t of things){const s=t.was??=t.p.clone();if(t.p.distanceToSquared(s)>1e-6){s.copy(t.p);if(t.p.y<.12&&!t.gone)stirUpNear(t.p.x,t.p.z,t.r)}}      // something set down among the pieces moves them
   chipStep(dt);
   ham.k=clamp(ham.k+(ham.on?dt*2.4:-dt*3.5),0,1);hamG.visible=ham.k>0;if(!hamG.visible)return;const w=ham.sw;
@@ -1377,7 +1439,7 @@ function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragS
       if(d.hang>0){d.hang-=dt;const k=clamp(1-d.hang/d.hang0,0,1);d.p.copy(d.at());r=d.r*Math.cbrt(.08+.92*k);sy=1+.45*k*k;d.p.y-=r*sy*.8;d.v.set(0,0,0)}
       else{d.v.y-=dt*14;d.p.addScaledVector(d.v,dt);const f=floorAt(d.p.x,d.p.z);sy=d.tiny?1:1+Math.min(.7,Math.abs(d.v.y)*.22);
         if(d.p.y<=f.y+.002&&d.v.y<0){d.on=false;if(d.p.y>f.y-.16)landed(d,f)}}}
-    if(d.on){wetAir=flying=true;M.makeScale(r/Math.sqrt(sy),r*sy,r/Math.sqrt(sy)).setPosition(d.p)}else M.copy(zero);dropI.setMatrixAt(i,M)});
+    if(d.on){wetAir=flying=true;const w=d.hang>0?0:d.v.length();if(w>.8){sy=1+Math.min(d.tiny?.5:1.1,w*.2);M.compose(d.p,tilt.setFromUnitVectors(QY,tmpS.copy(d.v).divideScalar(w)),tmp.set(r/Math.sqrt(sy),r*sy,r/Math.sqrt(sy)))}else M.makeScale(r/Math.sqrt(sy),r*sy,r/Math.sqrt(sy)).setPosition(d.p)}else M.copy(zero);dropI.setMatrixAt(i,M)});
   beads.forEach((b,i)=>{if(b.life>0){wetAir=true;const pl=b.pl,q=b.d/pl.k,slope=pl.flat?0:(plateY(q+.01)-plateY(q-.01))/.02;b.life-=dt*.05;b.d=Math.max(0,b.d-dt*slope*.12*(b.r/.015));const y=pl.flat?.06:plateY(q);
       if(!pl.flat&&pl.pool.level>y+.002&&pl.pool.reach>q)b.life=0;const r=b.r*Math.min(1,b.life*3),x=Math.cos(b.a),z=Math.sin(b.a);
       M.compose(tmp.set(pl.x()+x*b.d,pl.y()+pl.k*y+r*.12,pl.z()+z*b.d),tilt.setFromUnitVectors(QY,tmpS.set(-x*slope,1,-z*slope).normalize()),tmpS.set(r*1.5,r*.62,r*1.5))}
@@ -1423,7 +1485,7 @@ const frame=t=>{if(gone)return;const quiet=t-lively>1000,gap=quiet?30:13;if(t-la
   if(document.visibilityState==='visible'){acc+=Math.min(70,ms);if(++n===45){if(acc/n>(quiet?42:23)&&dpr>LEAST&&t>4000){dpr=Math.max(LEAST,Math.min(dpr,cap())*.85);size()}acc=n=0}}
   step(dt);if(stream.m.visible||flying)stir_();if((su+=dt)>.2){su=0;status()}orbit.update();draw();return true};
 step(.001);status();ui();$('bar').hidden=false;$('tip').hidden=false;
-self.tea={S,step,draw,SND,soundOn,ham,hamSet,hamAim,breaks,theLid,live,broke,chipL,get ac(){return ac},get voices(){return voices},resetAudio(){ac=null;voices=0;clinkAt=0},cups,spoons,pick,stirUp,drip,addSugar,pourInto,fillCup,setHold:v=>hold=v,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();R.shadowMap.needsUpdate=true;draw()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
+self.tea={S,step,draw,SND,soundOn,ham,hamSet,hamAim,breaks,theLid,live,broke,chipL,waves,grit,burst,get ac(){return ac},get voices(){return voices},resetAudio(){ac=null;voices=0;clinkAt=0},cups,spoons,pick,stirUp,drip,addSugar,pourInto,fillCup,setHold:v=>hold=v,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();R.shadowMap.needsUpdate=true;draw()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
 R.setAnimationLoop(t=>{if(frame(t))self.tea.frames++});
 }catch(e){console.error(e);say('This scene needs WebGL 2, which did not start here. Try a recent browser with graphics acceleration on.')}
 };
