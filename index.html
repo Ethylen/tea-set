@@ -77,7 +77,8 @@ const TEAS={
   hibiscus:{sigma:[.24,5.2,3.6],  leaf:['#5e1022','#7d1a2e','#3f0a18','#96363c'], tag:'#a32450', name:'Hibiscus'}};
 const S={vol:.44, strength:0, inPot:false, wet:0, steeped:0, tea:'black', cups:[0,0,0,0], cupS:[0,0,0,0],
   bag:{k:'dish',a:0}, pos:{},
-  drip:0, spills:[], sugar:[0,0,0,0], solid:[0,0,0,0], lumps:[]};   // drip: water the bag still holds; solid: sugar not yet dissolved; lumps: cubes left on the table      // bag.k: dish, table (x,z), pot or cup (i); a: which way its string lies; pos: where things were moved to
+  drip:0, spills:[], sugar:[0,0,0,0], solid:[0,0,0,0], lumps:[],
+  sauc:[0,0,0,0], saucS:[0,0,0,0], tray:0, trayS:0};                    // what has overflowed into the saucers and the pot's stand   // drip: water the bag still holds; solid: sugar not yet dissolved; lumps: cubes left on the table      // bag.k: dish, table (x,z), pot or cup (i); a: which way its string lies; pos: where things were moved to
 
 const start=async saved=>{
 try{
@@ -177,6 +178,7 @@ const wetC=document.createElement('canvas');wetC.width=1024;wetC.height=820;cons
 let wetDirty=true,wetWait=0;
 const spillR=v=>Math.min(1.3,Math.sqrt(Math.max(0,v)/(Math.PI*.02)));
 function addSpill(x,z,v,col){if(v<=0)return;let q=S.spills.find(p=>Math.hypot(p.x-x,p.z-z)<spillR(p.v)*.8+.025);
+  if(q&&q.v>.09){const a=rnd()*6.283;return addSpill(clamp(x+Math.cos(a)*.8,-4.6,4.6),clamp(z+Math.sin(a)*.8,-2.6,4.4),v,col)}
   if(q){const k=v/(q.v+v);q.c=q.c.map((c,i)=>lerp(c,col[i],k));q.v+=v}else{S.spills.push({x,z,v,c:[...col],s:rnd()*9});if(S.spills.length>90)S.spills.shift()}wetDirty=true}
 function drawWet(){const g=wetC.getContext('2d'),k=wetC.width/10;g.clearRect(0,0,wetC.width,wetC.height);g.filter='blur(1.5px)';
   for(const p of S.spills){const r=spillR(p.v)*k;if(r<.8)continue;g.fillStyle=`rgb(${p.c.map(v=>v*255|0)})`;g.beginPath();
@@ -308,7 +310,8 @@ function levelFor(vol){const m=pot.matrixWorld.elements;let lo=1e9,hi=-1e9;
   for(let i=0;i<pts.length;i++){const p=pts[i],h=m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13];hs[i]=h;if(h<lo)lo=h;if(h>hi)hi=h}
   if(vol<=1e-4)return lo-.05;const want=vol/VTOT*pts.length,w=.012;
   for(let k=0;k<13;k++){const mid=(lo+hi)/2;let c=0;for(let i=0;i<hs.length;i++){const d=(mid-hs[i])/w+.5;c+=d>=1?1:d<=0?0:d}if(c<want)lo=mid;else hi=mid}return(lo+hi)/2}
-const VMAX=pts.reduce((a,p)=>a+(p.y<.8),0)/pts.length*VTOT;
+const volTo=y=>pts.reduce((a,p)=>a+(p.y<y),0)/pts.length*VTOT;
+const VMAX=volTo(.8),VSPOUT=volTo(.93),VBRIM=volTo(1);             // the usual fill, where the spout starts to dribble, and the brim
 
 /* bubbles: silvery, as air under water is; seen through the water because they are opaque */
 const bubM=new T.MeshStandardMaterial({color:'#eef4f4',metalness:1,roughness:.03}),NB=54,NC=70;
@@ -504,6 +507,38 @@ const steamG=new T.PlaneGeometry(1,1).translate(0,.5,0),steams=Array.from({lengt
    float n=fbm(vec3(p.x*2.6,y*2.6-uT*.42,uSd+uT*.08));n=st(.36,.8,fbm(vec3(p.x*3.+n*2.2,y*2.-uT*.5+n,uSd)));
    float w=mix(.32,.85,y);float a=n*st(w,.0,abs(p.x))*st(0.,.12,y)*pow(clamp(1.-y,0.,1.),1.4);gl_FragColor=vec4(vec3(.95),clamp(a*uA,0.,1.));}`}));m.renderOrder=20;scene.add(m);return{m,u,to:0}});
 
+/* ---------- overflowing ---------- */
+/* trickles hugging the outside of a vessel, from the lip down; each runs while it is fed, then drains away from the top */
+const trickles=(parent,prof,angles)=>{const u={uTint:{value:new T.Color(.9,.96,1)}},mat=glassMat({key:'stream',base:.34,edge:.7,bend:1,extra:'vec3 wob(vec3 p,vec3 n){return n*.004*(sin(p.y*44.-uT*19.+p.x*30.)+.6*sin(p.y*90.-uT*31.+p.z*40.));}',uniforms:u});
+  const ms=angles.map((a,i)=>{const pts=prof.map(([r,y],j)=>{const b=a+.05*Math.sin(j*1.7+i*3);return V(Math.cos(b)*r,y,Math.sin(b)*r)}),
+    m=mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts,false,'centripetal'),48,.011+.004*(i%2),8),mat,{cast:false,recv:false,order:10});m.visible=false;parent.add(m);return m});
+  return{ms,u,fed:0,head:0,tail:0}};
+const cupRuns=cups.map(q=>trickles(q.c,[[.345,.444],[.366,.457],[.385,.447],[.383,.41],[.372,.36],[.356,.27],[.322,.165],[.262,.085],[.205,.04],[.215,.022]],[1.25,2.3,-1.7,-2.75]));
+const potRuns=trickles(pot,[[.322,1.035],[.35,1.064],[.375,1.04],[.362,.97],...[.9,.82,.72,.62,.5,.38,.27,.17,.1].map(y=>[outR(y)+.012,y]),[.5,.042],[.58,.014]],[.75,1.55,2.35,-1,-2.1]);
+const poolM=()=>new T.MeshStandardMaterial({roughness:.02,metalness:.15,transparent:true,depthWrite:false,envMapIntensity:1.5});
+const poolMesh=(parent,y)=>{const m=mesh(new T.BufferGeometry(),poolM(),{cast:false,order:2});m.position.y=y;m.visible=false;parent.add(m);return m};
+const SAUCE=.04,TRAY=.025,saucers=cups.map(q=>poolMesh(q.g,.05)),trayPool=poolMesh(stand,.0615),out=[rnd(),rnd(),rnd(),rnd()].map((r,i)=>Math.atan2(1,.2*(i-1.5))+(r-.5));
+let overAcc=0,drainAcc=0;
+/* v has gone over the lip of cup i: into its saucer, and when that is full, onto the table */
+function spillCup(i,v,s){const q=cups[i],room=Math.max(0,SAUCE-S.sauc[i]),a=Math.min(v,room);cupRuns[i].fed=.15;cupRuns[i].u.uTint.value.setRGB(...teaTint(s));
+  if(a>0){S.saucS[i]=(S.saucS[i]*S.sauc[i]+s*a)/(S.sauc[i]+a);S.sauc[i]+=a}
+  if(v>a){const b=out[i]+(rnd()-.5)*.5;addSpill(q.x+Math.cos(b)*.66,q.z+Math.sin(b)*.66,v-a,teaTint(s));
+    if(rnd()<.35)drip(V(q.x+Math.cos(b)*.57,q.g.position.y+.105,q.z+Math.sin(b)*.57),teaTint(s),.016)}}
+/* v has gone over the brim of the teapot */
+function spillPot(v){const x=pot.position.x,z=pot.position.z,s=S.strength,room=Math.max(0,TRAY-S.tray),a=Math.min(v,room);potRuns.fed=.15;potRuns.u.uTint.value.setRGB(...teaTint(s));
+  if(a>0){S.trayS=(S.trayS*S.tray+s*a)/(S.tray+a);S.tray+=a}
+  if(v>a){overAcc+=v-a;if(overAcc>.004){const b=1.2+(rnd()-.5)*2.2;addSpill(x+Math.cos(b)*.8,z+Math.sin(b)*.8,overAcc,teaTint(s));overAcc=0}}}
+const ringTo=(m,r0,r1,y,v,s)=>{m.visible=v>.0004;if(!m.visible)return;const key=r1.toFixed(3);if(m.userData.k!==key){m.userData.k=key;m.geometry.dispose();m.geometry=new T.RingGeometry(r0,r1,72,1).rotateX(-Math.PI/2)}
+  m.position.y=y;m.material.color.setRGB(...teaTint(s));m.material.opacity=.28+.5*Math.min(1,s*1.4)};
+function overStep(dt){
+  for(const r of [...cupRuns,potRuns]){if(r.fed>0){r.fed-=dt;r.head=Math.min(1,r.head+dt*1.5);r.tail=0}else if(r.head>0){r.head=Math.min(1,r.head+dt*1.5);r.tail+=dt*.8;if(r.tail>=1)r.head=r.tail=0}
+    for(const m of r.ms){m.visible=r.head>r.tail;if(m.visible){const a=Math.floor(r.tail*48),b=Math.ceil(r.head*48);m.geometry.setDrawRange(a*48,(b-a)*48)}}}
+  saucers.forEach((m,i)=>{const k=clamp(S.sauc[i]/SAUCE,0,1);ringTo(m,.245,lerp(.33,.545,k),lerp(.052,.104,k),S.sauc[i],S.saucS[i])});
+  ringTo(trayPool,.3,lerp(.5,.668,clamp(S.tray/TRAY,0,1)),.0615,S.tray,S.trayS);
+  /* filled above the spout, the pot dribbles from it until the level is back down */
+  if(S.vol>VSPOUT&&carry.pot.k===0&&carry.pot.tilt===0&&carry.pot.tip&&drag?.t!==tPot){const d=Math.min(dt*.012,S.vol-VSPOUT);S.vol-=d;drainAcc+=d;
+    if(drainAcc>.0012){const tip=carry.pot.tip;drip(tip,teaTint(S.strength),.018);addSpill(tip.x,tip.z,drainAcc,teaTint(S.strength));drainAcc=0}}}
+
 /* ---------- things on the table ---------- */
 const AREA=[-3.3,3.3,-2.35,3.1],things=[],thing=(k,x,z,rad,put,i)=>{const t={k,i,r:rad,p:V(x,0,z),home:[x,z],up:0,put:()=>put(t.p)};things.push(t);t.put();return t};
 CUPS.forEach(([x,z],i)=>thing('cup',x,z,.6,p=>{const c=cups[i];c.g.position.copy(p);c.x=p.x;c.z=p.z;blob(1+i,p.x,p.z,.52,.62/(1+p.y*6))},i));
@@ -556,20 +591,21 @@ const lidSpot=()=>{const o=circles();let gap=-9;for(let i=0;i<48;i++){const a=-1
 let lidK=0;const lidTo=v=>{const a=lidK;if(!a&&v)lidSpot();return a===v?Promise.resolve():tween(1,k=>lidK=lerp(a,v,ease(k)))};
 let flow=0,hold=false,target=-1,note='';        // hold: a button or finger is still pressing; target: cup index, -1 pot or nowhere, -2 table
 const SPLASH=.008,ml=v=>Math.max(1,Math.round(v*1000))+' ml';
-const pouring=v=>{hint=hold?'Pouring: '+ml(v)+'. Let go to stop.':'Poured '+ml(v)+'.'};
+const pouring=(v,over)=>{hint=over?'Overflowing! Let go to stop.':hold?'Pouring: '+ml(v)+'. Let go to stop.':'Poured '+ml(v)+'.'};
 const lastDrops=async(c,col)=>{for(let n=0;n<6;n++){await tween(.06+n*.035,()=>0);drip(c.tip,col)}};
 const run=f=>async(...a)=>{if(busy)return;busy=true;note='';ui();try{await f(...a)}finally{busy=false;ui()}};
 
 let back=null;                                                       // where a vessel returns when it was carried off to pour
 const goBack=t=>{if(back){t.up=0;t.p.set(back[0],0,back[1]);loose=false;t.put();back=null}},origin=p=>back?{x:back[0],z:back[1]}:p;      // called while it is in the air
 const addWater=run(async(least=.17)=>{
-  if(S.vol>VMAX-.01){note='The pot is full. Pour a cup to make room.';return}
+  if(S.vol>VMAX-.01&&!hold){note='The pot is full. Hold “Add water” to make it overflow.';return}
   const c=carry.ket;c.drop=.95;c.aim=V(POT0.x+.17,1.5,POT0.z+.02);c.yaw=approach(POT0.x,POT0.z,KET0,KYAW0,1.3,[],[-YAW0,Math.PI-YAW0]);c.side=detour(KET0,stands(POT0,c.yaw,1.3),POT0,1.3);target=-1;let given=0,t=0;
   await Promise.all([lidTo(1),(async()=>{await tween(.25,()=>0);await tween(1.1,k=>c.k=k)})()]);
   goBack(tKet);await tween(.35,k=>c.tilt=.3*ease(k));
   stream.on=true;stream.src='ket';stream.k=0;stream.u.uTint.value.setRGB(.92,.97,1);
   await until(dt=>{t+=dt;const k=ss(t,0,1.6);stream.k=k;c.tilt=.3+.17*k+Math.sin(now*7)*.006;
-    if(stream.land){const d=Math.min(lerp(.035,.18,k)*dt,VMAX-S.vol);S.strength*=S.vol/(S.vol+d||1);S.vol+=d;given+=d;bubble(dt);pouring(given)}return S.vol>=VMAX-.001||(given>=least&&!hold)});
+    if(stream.land){const d=Math.max(0,Math.min(lerp(.035,.18,k)*dt,hold?9:VMAX-S.vol)),fits=clamp(VBRIM-S.vol,0,d);S.strength*=S.vol/(S.vol+d||1);S.vol+=fits;given+=d;bubble(dt);pouring(given,d>fits);if(d>fits)spillPot(d-fits)}
+    return !hold&&(S.vol>=VMAX-.001||given>=least)});
   stream.on=false;lastDrops(c,[.9,.95,1]);const t0=c.tilt;await tween(.55,k=>c.tilt=t0*(1-ease(k)));hint='';
   c.side=detour(KET0,stands(POT0,c.yaw,1.3),POT0,1.3);await Promise.all([tween(c.side?1.4:1.05,k=>c.k=1-k),(async()=>{await tween(.35,()=>0);await lidTo(0)})()]);
 });
@@ -581,22 +617,24 @@ const pourInto=run(async(kind,i,least,x,z)=>{
   c.yaw=approach(q.x,q.z,origin(rest),yaw0,reach,P?[[KET0.x,KET0.z,1.3],...others(q,1.06)]:[[POT0.x,POT0.z,1.4],[POT0.x+1,POT0.z+.31,.75]]);
   c.side=detour(rest,stands(q,c.yaw,reach),other);await tween(P?1.4:1.2,k=>c.k=k);goBack(P?tPot:tKet);
   const s0=P?S.strength:0,col=P?teaTint(s0):[.93,.96,.97],room=()=>i>=0?CUPV-S.cups[i]:1;let given=0,pend=0,t=0;
-  const arrive=()=>{if(pend<=0)return;if(i>=0){S.cupS[i]=(S.cupS[i]*S.cups[i]+s0*pend)/(S.cups[i]+pend);S.cups[i]+=pend;cups[i].rip=1}else addSpill(stream.end.x,stream.end.z,pend,col);pend=0;pouring(given)};
+  const limit=()=>hold?9:room()-pend;                                  // while held it goes on, past full and over the lip
+  const arrive=()=>{if(pend<=0)return;let over=0;if(i>=0){const a=clamp(CUPB-S.cups[i],0,pend),v=S.cups[i];over=pend-a;S.cupS[i]=(S.cupS[i]*v+s0*pend)/(v+pend);S.cups[i]+=a;cups[i].rip=1;if(over>0)spillCup(i,over,S.cupS[i])}else addSpill(stream.end.x,stream.end.z,pend,col);pend=0;pouring(given,over>0)};
   if(!P){await tween(.3,k=>c.tilt=.3*ease(k));stream.on=true;stream.src='ket';stream.u.uTint.value.setRGB(.92,.97,1)}
   stream.k=0;
   await until(dt=>{let d=0;
     if(P){const lip=c.tip.y-.034*Math.cos(c.tilt)-.004;flow=clamp((level-lip)*1.6,0,.036);if(flow>.002){stream.on=true;stream.src='pot'}
-      d=Math.min(flow*dt,S.vol,room()-pend);S.vol-=d;stream.k=flow/.036;c.tilt=Math.min(1.75,c.tilt+dt*(flow>.024?.05:flow>.004?.16:.75))}
-    else{t+=dt;const k=ss(t,0,1.4);stream.k=k;c.tilt=.3+.16*k+Math.sin(now*7)*.006;if(stream.land)d=Math.min(lerp(.012,.042,k)*dt,room()-pend)}
+      d=Math.max(0,Math.min(flow*dt,S.vol,limit()));S.vol-=d;stream.k=flow/.036;c.tilt=Math.min(1.75,c.tilt+dt*(flow>.024?.05:flow>.004?.16:.75))}
+    else{t+=dt;const k=ss(t,0,1.4);stream.k=k;c.tilt=.3+.16*k+Math.sin(now*7)*.006;if(stream.land)d=Math.min(lerp(.012,.042,k)*dt,limit())}
     d=Math.max(0,d);given+=d;pend+=d;if(stream.land)arrive();
-    return room()-pend<=.0005||(!hold&&given>=least)||(P&&(S.vol<.012||(c.tilt>=1.75&&flow<.002)))});
+    return (!hold&&(given>=least||room()-pend<=.0005))||(P&&(S.vol<.012||(c.tilt>=1.75&&flow<.002)))});
   stream.on=false;flow=0;arrive();lastDrops(c,col);const t0=c.tilt;await tween(.7,k=>c.tilt=t0*(1-ease(k)));hint='';target=-1;
   c.side=detour(rest,stands(q,c.yaw,reach),other);await tween(P?1.5:1.35,k=>c.k=1-k);c.tilt=0});
 /* water straight from the kettle into a cup; tea from the pot into the next cup with room */
 const fillCup=(i,least=SPLASH)=>pourInto('ket',i,least);
-const pour=(i,least=SPLASH)=>{if(i===undefined||i<0)i=S.cups.findIndex(v=>v<CUPV-.012);
-  if(i<0){if(!busy)note='All four cups are full. Tap one to drink it.';return}
-  return pourInto('pot',i,least)};
+let lastCup=0;
+const pour=(i,least=SPLASH)=>{if(i===undefined||i<0){i=S.cups.findIndex(v=>v<CUPV-.012);if(i<0&&hold)i=lastCup}
+  if(i<0){if(!busy)note='All four cups are full. Tap one to drink it, or hold to overflow.';return}
+  lastCup=i;return pourInto('pot',i,least)};
 const overPot=()=>poseHeld(V(POT0.x+AZ.x*.03,1.42,POT0.z+AZ.z*.03));
 async function sendBag(to){const was=inPotNow(),into=to.k==='pot',legs=[],home=()=>poseFor(to);
   const lid=was||into?lidTo(1):null;if(was&&lid)await Promise.race([lid,tween(.55,()=>0)]);      // the bag starts up while the lid is still lifting
@@ -607,7 +645,7 @@ async function sendBag(to){const was=inPotNow(),into=to.k==='pot',legs=[],home=(
     legs.push({pose:()=>poseHeld(p),d:clamp(d*.7,.12,1.2),up:was?.3:d>.6?Math.max(.3,hopOver(a,p,POT0,1.35,1.2),hopOver(a,p,KET0,.9,1.2)):0},{pose:home,d:.5,up:0})}
   await Promise.all([bagTrip(legs),lid]);S.bag=to;S.inPot=into;bagA=bagB=homePose;if(lidK>0)await lidTo(0)}
 const moveBag=run(()=>sendBag(S.inPot?onDish():{k:'pot'}));
-const CUPV=.078;
+const CUPV=.078,CUPB=cupVol[cupVol.length-1]-.004;              // the usual fill, and the brim
 const drink=run(async i=>{const v=S.cups[i],q=cups[i];await tween(1.5,k=>{const up=Math.sin(Math.PI*k);q.c.position.y=.031+ease(clamp(up*1.3,0,1))*.5;q.c.position.z=ease(clamp(up*1.3,0,1))*.25;q.c.rotation.x=.0;if(k>.3)S.cups[i]=v*(1-ease(clamp((k-.3)/.4,0,1)))});S.cups[i]=0;S.sugar[i]=S.solid[i]=0});
 const cupClick=i=>S.cups[i]>.004?drink(i):pour(i,Infinity);
 /* a cube from `a` falls into cup i, or to the table at x,z */
@@ -632,7 +670,7 @@ const reset=run(async()=>{const from=things.map(t=>[t.p.x,t.p.z]);
       await go(t,to)}
     await until(()=>things.every(t=>!t.up&&t.p.y===0));
     things.forEach(t=>{t.up=0;t.p.set(t.home[0],0,t.home[1]);t.put()});S.pos={}}
-  const v=S.vol,c=[...S.cups],s=S.strength,sp=S.spills.map(p=>p.v);S.lumps=[];S.sugar=[0,0,0,0];S.solid=[0,0,0,0];S.drip=0;ds.forEach(d=>d.on=false);
+  const v=S.vol,c=[...S.cups],s=S.strength,sp=S.spills.map(p=>p.v);S.lumps=[];S.sauc=[0,0,0,0];S.saucS=[0,0,0,0];S.tray=S.trayS=0;S.sugar=[0,0,0,0];S.solid=[0,0,0,0];S.drip=0;ds.forEach(d=>d.on=false);
   await Promise.all([lidTo(0),tween(1.3,k=>{S.vol=lerp(v,0,ease(k));c.forEach((x,i)=>S.cups[i]=x*(1-ease(k)));S.spills.forEach((p,i)=>p.v=sp[i]*(1-ease(k)));wetDirty=true})]);S.spills=[];wetDirty=true;S.strength=0;S.wet=0;S.steeped=0});
 
 function bubble(dt){for(const b of bs)if(b.life<=0&&rnd()<dt*9){const dep=Math.min(.32,(level-.1)*.9)*rnd();b.life=1;b.r=.004+rnd()*rnd()*.017;b.p.set(stream.end.x+(rnd()-.5)*.13,level-dep,stream.end.z+(rnd()-.5)*.13)}}
@@ -705,7 +743,7 @@ const land=(d,to)=>run(async()=>{const t=d.t;let n=0;d.want=to;S.pos[t.k+(t.i??'
   t.put();if(t===tDish&&S.bag.k==='dish'){const a=onDish().a;if(a!==S.bag.a){S.bag={k:'dish',a};await bagTo(.45,homePose,.12)}}})();
 function drop(let_go){const d=drag;if(!d)return;const t=d.t;let to,msg='';aim(d.x,d.y);                              // decided by where the pointer is now, not by where the object has got to
   if(t===tCube){drag=null;hint='';busy=false;return dropCube(d,let_go)}
-  if(t===tBag){bagZone(d);const h=onPlane(.38)||d.p;to=d.zone==='pot'?{k:'pot'}:d.zone==='cup'?inCup(d.cup):d.plate?onDish():bagSpot(...inArea(h.x,h.z))}else{if(let_go&&(t.k==='pot'||t.k==='ket')){const a=aimPour(d);if(a.go&&!a.table)return handOver(d,a.go);msg=a.table?'':a.msg;aim(d.x,d.y)}follow(d);to=freeSpot(d)}
+  if(t===tBag){bagZone(d);const h=onPlane(.38)||d.p;to=d.zone==='pot'?{k:'pot'}:d.zone==='cup'?inCup(d.cup):d.plate?onDish():bagSpot(...inArea(h.x,h.z))}else{if(let_go&&(t.k==='pot'||t.k==='ket')){const a=aimPour(d);if(a.go&&!a.table&&!a.full)return handOver(d,a.go);msg=a.table||a.full?'':a.msg;aim(d.x,d.y)}follow(d);to=freeSpot(d)}
   drag=null;hint='';busy=false;if(t===tBag)run(()=>sendBag(to))();else{land(d,to);note=msg}}
 const dropCube=run(async(d,let_go)=>{const from=d.p.clone();aim(d.x,d.y);const i=nearCup(.42),h=onPlane(.04);
   if(let_go&&i>=0&&S.sugar[i]<5)return intoCup(i,from);
@@ -725,18 +763,19 @@ function aimPour(d){const t=d.t;follow(d);let over=false;const far=Math.hypot(d.
     if(over){const x=x0-POT0.x,z=z0-POT0.z,e=Math.hypot(x,z)||1;d.want=[POT0.x+x/e*1.97,POT0.z+z/e*1.97]}}                      // stay on the side it came from
   let go=null,msg='';const yaw=t.k==='pot'?YAW0:KYAW0,L=1.14,sx=d.want[0]+Math.cos(yaw)*L,sz=d.want[1]-Math.sin(yaw)*L;let c=nearCup(.42);if(far&&seenAt()?.k!=='cup'){const tip=carry[t.k].tip;let m=.25;ray.setFromCamera(tip.clone().project(cam),cam);cups.forEach((q,i)=>{const u=upright(q.x,q.z);if(u.d<m&&u.y>.35&&u.y<Math.min(tip.y+.1,d.c1===i?1.15:.95)){m=u.d;c=i}})}d.c1=c;if(c<0)c=cups.findIndex(q=>Math.hypot(sx-q.x,sz-q.z)<.3);      // pointer on a cup, else the spout seen over one
   if(c>=0&&d.age<.2)d.c0=c;if(c===d.c0&&!far)c=-1;      // it was already behind the pointer when the vessel was picked up
-  if(over){if(S.vol<VMAX-.01){go=()=>addWater(.02);msg='Keep still to add water. Let go to stop.'}else msg='The pot is full. Pour a cup to make room.'}
-  if(!go&&c>=0){if(S.cups[c]>CUPV-.012)msg='That cup is full. Tap it to drink it.';else if(t.k==='pot'&&S.vol<.04)msg='Not enough in the pot. Add water first.';else{go=t.k==='ket'?()=>fillCup(c):()=>pour(c);msg='Keep still to pour. Let go to stop.'}}
+  let full=false;
+  if(over){full=S.vol>VMAX-.01;go=()=>addWater(.02);msg=full?'The pot is full. Keep still to overflow it.':'Keep still to add water. Let go to stop.'}
+  if(!go&&c>=0){if(t.k==='pot'&&S.vol<.04)msg='Not enough in the pot. Add water first.';else{go=t.k==='ket'?()=>fillCup(c):()=>pour(c);full=S.cups[c]>CUPV-.012;msg=full?'That cup is full. Keep still to overflow it.':'Keep still to pour. Let go to stop.'}}
   let table=false;                                                       // nothing under the spout but wood: a longer pause pours there
   if(!over&&c<0&&far&&!seenAt()&&(t.k==='ket'||S.vol>.04)&&Math.abs(sx)<3.6&&sz>-2.5&&sz<3.3&&things.every(o=>o===t||Math.hypot(o.p.x-sx,o.p.z-sz)>o.r)){table=true;go=()=>pourInto(t.k,-1,SPLASH,sx,sz);msg='Set it down here, or keep still longer to pour on the table.'}
-  return{go,msg,table}}
+  return{go,msg,table,full}}
 function dragThing(d,dt){const t=d.t,x0=t.p.x,z0=t.p.z,vessel=t.k==='pot'||t.k==='ket';d.age=(d.age||0)+dt;
-  const{go,msg,table}=vessel?aimPour(d):(follow(d),{});
+  const{go,msg,table,full}=vessel?aimPour(d):(follow(d),{});
   carryOn(d,dt);const sp=Math.hypot(t.p.x-x0,t.p.z-z0)/Math.max(dt,.001);
   if(t.k==='cup')cups[t.i].rip=Math.max(cups[t.i].rip,Math.min(.55,sp*.2));if(t.k==='pot')stir=Math.max(stir,Math.min(.4,sp*.16));
   if(!vessel)return;hint=msg||HINT[t.k];
   if(!go||!(Math.hypot(d.x-d.ax,d.y-d.ay)<14)){d.ax=d.x;d.ay=d.y;d.dwell=0}else d.dwell+=dt;      // only when held still, not when passing by
-  if(go&&!table)t.up=Math.max(t.up,.14);if(d.dwell>(table?1.2:.3))handOver(d,go)}
+  if(go&&!table)t.up=Math.max(t.up,.14);if(d.dwell>(table||full?1.2:.3))handOver(d,go)}
 /* what the bag in hand is over. With a finger the bag hangs a little above it, so a cup or the dish under the finger counts first. */
 function bagZone(d){aim(d.x,d.fy??d.y);const p=d.p,c0=nearCup(.42),off=Math.hypot(p.x-POT0.x-AZ.x*.03,p.z-POT0.z-AZ.z*.03),inside=off<.36&&p.y<1.14;d.plate=seenAt()===tDish;const clear=c0>=0&&(upright(cups[c0].x,cups[c0].z).far<upright(POT0.x,POT0.z).far||!onPot());aim(d.x,d.y);      // clear: that cup is not seen through the pot
   const u=upright(POT0.x,POT0.z),onCup=c0>=0&&(u.d>.35?clear||d.fy!==undefined&&d.fy!==d.y:clear&&!inside),potHit=!onCup&&u.d<(d.zone==='pot'?.82:.6)&&u.y>-.05&&u.y<2.2;let c=c0;
@@ -838,6 +877,7 @@ function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragS
   ds.forEach((d,i)=>{if(d.on){d.v+=dt*14;d.p.y-=d.v*dt;const f=floorAt(d.p.x,d.p.z);
       if(d.p.y<=f){d.on=false;if(f<.002)addSpill(d.p.x,d.p.z,d.r*d.r*d.r*30,d.col);else cups.forEach(c=>{if(Math.hypot(d.p.x-c.x,d.p.z-c.z)<.34)c.rip=Math.max(c.rip,.3)})}}
     if(d.on)M.makeScale(d.r,d.r*(1+Math.min(1.4,d.v*.6)),d.r).setPosition(d.p);else M.copy(zero);dropI.setMatrixAt(i,M)});dropI.instanceMatrix.needsUpdate=true;
+  overStep(dt);
   /* sugar */
   inCups.forEach((set,i)=>{const v=S.cups[i];if(v>.004&&S.solid[i]>0)S.solid[i]=Math.max(0,S.solid[i]-dt*.14);
     set.forEach((m,j)=>{const left=clamp(S.solid[i]-j,0,1);m.visible=left>.02;if(!m.visible)return;m.scale.setScalar(.35+.65*Math.cbrt(left));m.position.y=v>.004?Math.max(.09,cupAt(v)[1]-.012-.075*(1-left)):.092})});
@@ -855,7 +895,7 @@ let last=performance.now(),acc=0,n=0,su=0;
 const frame=t=>{if(gone)return;const dt=Math.min(.05,(t-last)/1000);if(document.visibilityState==='visible'){acc+=Math.min(200,t-last);if(++n===50){const ms=acc/n;if(ms>40&&dpr>1){dpr=Math.max(1,dpr*.75);size()}acc=n=0}}last=t;
   step(dt);if((su+=dt)>.2){su=0;status()}orbit.update();fx.render()};
 step(.001);status();ui();$('bar').hidden=false;$('tip').hidden=false;
-self.tea={S,step,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();fx.render()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VTOT},frames:0};
+self.tea={S,step,things,addSpill,get drag(){return drag},get busy(){return busy},carry,cam,orbit,render:()=>{orbit.update();status();fx.render()},stop:()=>R.setAnimationLoop(null),info:{VMAX,VSPOUT,VBRIM,VTOT,CUPV,CUPB},frames:0};
 R.setAnimationLoop(t=>{frame(t);self.tea.frames++});
 }catch(e){console.error(e);say('This scene needs WebGL 2, which did not start here. Try a recent browser with graphics acceleration on.')}
 };
