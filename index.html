@@ -78,7 +78,7 @@ const TEAS={
 const S={vol:.44, strength:0, inPot:false, wet:0, steeped:0, tea:'black', cups:[0,0,0,0], cupS:[0,0,0,0],
   bag:{k:'dish',a:0}, pos:{},
   drip:0, spills:[], sugar:[0,0,0,0], solid:[0,0,0,0], lumps:[],
-  sauc:[0,0,0,0], saucS:[0,0,0,0], tray:0, trayS:0};                    // what has overflowed into the saucers and the pot's stand   // drip: water the bag still holds; solid: sugar not yet dissolved; lumps: cubes left on the table      // bag.k: dish, table (x,z), pot or cup (i); a: which way its string lies; pos: where things were moved to
+  sauc:[0,0,0,0], saucS:[0,0,0,0], tray:0, trayS:0, left:12};                    // what has overflowed into the saucers and the pot's stand   // drip: water the bag still holds; solid: sugar not yet dissolved; lumps: cubes left on the table      // bag.k: dish, table (x,z), pot or cup (i); a: which way its string lies; pos: where things were moved to
 
 const start=async saved=>{
 try{
@@ -388,7 +388,8 @@ const SUGAR=[.1,1.09],sugarB=new T.Group();scene.add(sugarB);
 const sugarM=new T.MeshStandardMaterial({color:'#fdfaf2',roughness:.75,bumpScale:2,bumpMap:canvas(64,64,(g,w)=>{for(let x=0;x<w;x+=2)for(let y=0;y<w;y+=2){const v=rnd()*255|0;g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(x,y,2,2)}},false)}),cubeG=new RoundedBoxGeometry(.085,.085,.085,2,.012);
 const cube=(to,x=0,y=0,z=0,ry=0,rx=0)=>{const m=mesh(cubeG,sugarM);m.position.set(x,y,z);m.rotation.set(rx,ry,0);to.add(m);return m};
 sugarB.add(mesh(lathe(smooth([[0,.02],[.12,.018],[.135,0],[.155,.002],[.165,.025],[.235,.07],[.275,.15],[.284,.2],[.27,.204],[.254,.165],[.21,.085],[.13,.045],[0,.04]],60),72),plain),mesh(new T.TorusGeometry(.277,.0075,10,80).rotateX(Math.PI/2),gold).translateY(.203));
-for(const [n,r,y] of [[9,.145,.085],[6,.12,.155],[3,.06,.22]])for(let i=0;i<n;i++){const a=i/n*6.283+y*20;cube(sugarB,Math.cos(a)*r+(rnd()-.5)*.02,y+rnd()*.012,Math.sin(a)*r+(rnd()-.5)*.02,rnd()*3,(rnd()-.5)*.5)}
+const stock=[];                                                     // the cubes in the bowl, bottom layer first
+for(const [n,r,y] of [[6,.14,.085],[4,.1,.155],[2,.05,.22]])for(let i=0;i<n;i++){const a=i/n*6.283+y*20;stock.push(cube(sugarB,Math.cos(a)*r+(rnd()-.5)*.02,y+rnd()*.012,Math.sin(a)*r+(rnd()-.5)*.02,rnd()*3,(rnd()-.5)*.5))}
 const fly=cube(scene);fly.visible=false;                               // the cube that is in the air
 const lumpG=new T.Group();scene.add(lumpG);let lumpsShown='';         // cubes set down on the table
 const inCups=cups.map(q=>[[-.05,.02],[.07,-.04],[.01,.09]].map(([x,z],j)=>{const m=cube(q.c,x,.1,z,j*1.3,.3);m.visible=false;return m}));
@@ -654,9 +655,10 @@ const fallTo=async(a,b,up,d)=>{fly.visible=true;await tween(d,k=>{fly.position.l
 const intoCup=async(i,a,up=0,d=.3)=>{const q=cups[i],y=S.cups[i]>.004?cupAt(S.cups[i])[1]:.07;
   await fallTo(a,V(q.x,q.g.position.y+.031+y,q.z),up,d);S.sugar[i]++;S.solid[i]=Math.min(3,S.solid[i]+1);
   if(S.cups[i]>.004){q.rip=1;for(let n=0;n<5;n++)drip(V(q.x+(rnd()-.5)*.18,.031+y+.1+rnd()*.08,q.z+(rnd()-.5)*.18),teaTint(S.cupS[i]),.008)}
-  note=S.sugar[i]+(S.sugar[i]>1?' sugars':' sugar')+' in that cup.'};
-const addSugar=run(async(i=sweetest())=>{if(i<0||S.sugar[i]>=5){note='That is plenty of sugar.';return}
-  const q=cups[i];await intoCup(i,sugarB.position.clone().add(V(0,.3,0)),.55+hopOver(sugarB.position,q,POT0,1.2,.9),.75)});
+  note=S.sugar[i]+(S.sugar[i]>1?' sugars':' sugar')+' in that cup. '+(S.left?S.left+' left in the bowl.':'The bowl is empty.')};
+const addSugar=run(async(i=sweetest())=>{if(!S.left){note='The sugar bowl is empty. Start over to refill it.';return}
+  if(i<0||S.sugar[i]>=5){note='That is plenty of sugar.';return}
+  S.left--;const q=cups[i];await intoCup(i,sugarB.position.clone().add(V(0,.3,0)),.55+hopOver(sugarB.position,q,POT0,1.2,.9),.75)});
 const tap=t=>t.k==='cup'?cupClick(t.i):t.k==='bag'?moveBag():t.k==='ket'?addWater():t.k==='cube'||t.k==='sugar'?addSugar():0;
 const reset=run(async()=>{const from=things.map(t=>[t.p.x,t.p.z]);
   if(things.some((t,i)=>Math.hypot(from[i][0]-t.home[0],from[i][1]-t.home[1])>.01)||S.bag.k!=='dish'||S.bag.a){
@@ -670,7 +672,7 @@ const reset=run(async()=>{const from=things.map(t=>[t.p.x,t.p.z]);
       await go(t,to)}
     await until(()=>things.every(t=>!t.up&&t.p.y===0));
     things.forEach(t=>{t.up=0;t.p.set(t.home[0],0,t.home[1]);t.put()});S.pos={}}
-  const v=S.vol,c=[...S.cups],s=S.strength,sp=S.spills.map(p=>p.v);S.lumps=[];S.sauc=[0,0,0,0];S.saucS=[0,0,0,0];S.tray=S.trayS=0;S.sugar=[0,0,0,0];S.solid=[0,0,0,0];S.drip=0;ds.forEach(d=>d.on=false);
+  const v=S.vol,c=[...S.cups],s=S.strength,sp=S.spills.map(p=>p.v);S.lumps=[];S.sauc=[0,0,0,0];S.saucS=[0,0,0,0];S.tray=S.trayS=0;S.left=12;S.sugar=[0,0,0,0];S.solid=[0,0,0,0];S.drip=0;ds.forEach(d=>d.on=false);
   await Promise.all([lidTo(0),tween(1.3,k=>{S.vol=lerp(v,0,ease(k));c.forEach((x,i)=>S.cups[i]=x*(1-ease(k)));S.spills.forEach((p,i)=>p.v=sp[i]*(1-ease(k)));wetDirty=true})]);S.spills=[];wetDirty=true;S.strength=0;S.wet=0;S.steeped=0});
 
 function bubble(dt){for(const b of bs)if(b.life<=0&&rnd()<dt*9){const dep=Math.min(.32,(level-.1)*.9)*rnd();b.life=1;b.r=.004+rnd()*rnd()*.017;b.p.set(stream.end.x+(rnd()-.5)*.13,level-dep,stream.end.z+(rnd()-.5)*.13)}}
@@ -711,12 +713,12 @@ function pick(x,y,fat){const look=(x,y)=>{aim(x,y);const h=ray.intersectObjects(
     if(t.k==='pot'&&S.inPot)a=h.find(q=>q.object.userData.t===tBag)||a;                                   // the bag can be reached through the glass
     if(t.k==='dish'&&S.bag.k==='dish'){const q=ray.intersectObjects(bag.children.slice(0,4),false)[0];if(q)return{t:tBag,at:q.point}}      // the foot of the bag, not the dish it stands on
     if(t.k==='cup'&&S.bag.k==='cup'&&S.bag.i===t.i&&ray.ray.distanceToPoint(V(0,BH*.8,0).applyQuaternion(bag.quaternion).add(bag.position))<.17)a=h.find(q=>q.object.userData.t===tBag)||a;
-    return{t:a.object.userData.t,at:a.point}};
+    return{t:a.object.userData.t===tCube&&!S.left?tSugar:a.object.userData.t,at:a.point}};      // an empty bowl has no cube to take
   let q=look(x,y);if(!q&&fat)for(let i=0;i<8&&!q;i++)q=look(x+Math.cos(i*.785)*15,y+Math.sin(i*.785)*15);return q}
 const HINT={bag:'Dip the bag in the pot or in a cup, or set it down on the table.',pot:'Hold still over a cup or the table to pour.',ket:'Hold still over the teapot, a cup or the table to pour.',sugar:'Set the sugar bowl down where you like.',cube:'Drop the sugar into a cup.',cup:'Set the cup down where you like.',dish:'Set the dish down where you like.',bowl:'Set the bowl down where you like.'};
 function lift(d){ /* the finger has moved: the object leaves the table */
   busy=true;note='';drag=d;hint=HINT[d.t.k];$('tip').hidden=true;ui();const t=d.t;
-  if(t===tCube){d.p=d.at.clone();fly.visible=true;fly.position.copy(d.p);fly.rotation.set(.3,.5,0)}
+  if(t===tCube){S.left--;d.p=d.at.clone();fly.visible=true;fly.position.copy(d.p);fly.rotation.set(.3,.5,0)}
   else if(t===tBag){d.p=bag.position.clone();d.v=V(0,0,0);d.lean=new T.Quaternion();d.hand=0;d.began=inPotNow();d.gy=clamp(d.at.y-d.p.y,.05,.4);const from=bagNow;bagA=()=>from;bagB=()=>poseHeld(d.p,d.lean,d.hand);bagMix=0;bagUp=0}
   else{d.from=[t.p.x,t.p.z];d.off=[d.at.x-t.p.x,d.at.z-t.p.z];d.want=[...d.from];d.dwell=d.stuck=0;d.fly=false;loose=t===tPot;t.up=.05}}
 /* what stands in the way of something carried low over the table: x, z, radius, height */
@@ -748,7 +750,7 @@ function drop(let_go){const d=drag;if(!d)return;const t=d.t;let to,msg='';aim(d.
 const dropCube=run(async(d,let_go)=>{const from=d.p.clone();aim(d.x,d.y);const i=nearCup(.42),h=onPlane(.04);
   if(let_go&&i>=0&&S.sugar[i]<5)return intoCup(i,from);
   if(let_go&&h&&!ray.intersectObjects(grips.filter(g=>g.userData.t===tSugar||g.userData.t===tCube),false).length){const [x,z,ok]=shove(...inArea(h.x,h.z),.07,tCube);if(ok){await fallTo(from,V(x,.043,z),0,.3);S.lumps.push([x,z,rnd()*3]);if(S.lumps.length>12)S.lumps.shift();return}}
-  await fallTo(from,sugarB.position.clone().add(V(0,.24,0)),.2,.4)});
+  await fallTo(from,sugarB.position.clone().add(V(0,.24,0)),.2,.4);S.left++});
 function undo(d){drag=null;hint='';busy=false;if(d.t===tCube)dropCube(d,false);else if(d.t===tBag)run(()=>sendBag(S.bag))();else land(d,d.from)}
 /* the vessel in hand is over something it can fill: carry on as a pour */
 function handOver(d,go){const t=d.t;drag=null;busy=false;t.up=t.p.y;back=d.from;hint='';hold=d.down&&{id:d.id};go().then(()=>goBack(t))}
@@ -879,6 +881,7 @@ function step(dt){now+=dt;uT.value=now;for(const j of [...jobs])j.step(dt);dragS
     if(d.on)M.makeScale(d.r,d.r*(1+Math.min(1.4,d.v*.6)),d.r).setPosition(d.p);else M.copy(zero);dropI.setMatrixAt(i,M)});dropI.instanceMatrix.needsUpdate=true;
   overStep(dt);
   /* sugar */
+  stock.forEach((m,i)=>m.visible=i<S.left);
   inCups.forEach((set,i)=>{const v=S.cups[i];if(v>.004&&S.solid[i]>0)S.solid[i]=Math.max(0,S.solid[i]-dt*.14);
     set.forEach((m,j)=>{const left=clamp(S.solid[i]-j,0,1);m.visible=left>.02;if(!m.visible)return;m.scale.setScalar(.35+.65*Math.cbrt(left));m.position.y=v>.004?Math.max(.09,cupAt(v)[1]-.012-.075*(1-left)):.092})});
   {const key=JSON.stringify(S.lumps);if(key!==lumpsShown){lumpsShown=key;lumpG.clear();for(const [x,z,a] of S.lumps)cube(lumpG,x,.043,z,a)}}
